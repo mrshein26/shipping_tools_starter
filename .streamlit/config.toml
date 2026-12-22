@@ -1,9 +1,9 @@
 [theme]
 base = "light"
-primaryColor = "#2563EB"              # တောက်ပတဲ့ အပြာရောင် (Buttons & Active items)
-backgroundColor = "#FFFFFF"           # အဖြူရောင် နောက်ခံ
-secondaryBackgroundColor = "#F1F5F9"  # Sidebar နဲ့ Card နောက်ခံ (Light Slate)
-textColor = "#0F172A"                 # စာသားအရောင် (Dark Slate)
+primaryColor = "#0F766E"              # Deep Teal အစိမ်းပြာရောင်
+backgroundColor = "#F8FAFC"           # Off-white နောက်ခံ (မျက်စိမစူးဘူး)
+secondaryBackgroundColor = "#E2E8F0"  # Sidebar နဲ့ Input box နောက်ခံ
+textColor = "#1E293B"                 # စာသားအရောင်
 font = "sans serif"
 
 [server]
