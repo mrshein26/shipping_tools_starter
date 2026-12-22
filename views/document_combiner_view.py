@@ -276,11 +276,17 @@ def render_document_combiner_ui():
 
                 drive_service = authenticate_gdrive()
                 
-                # PKL များကို Map လုပ်ခြင်း
+                # PKL များကို Map လုပ်ခြင်း (ပုံစံသစ် PO WH SKU နှင့် ပုံစံဟောင်း PO SKU WH နှစ်မျိုးလုံး ရသည်)
                 for p in ext_u_p:
-                    m = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2}).*?\b([A-Z]{2,3}\d{3})\b", p.name, re.IGNORECASE)
-                    if m: 
-                        pkl_map[(m.group(1), m.group(2).upper(), m.group(3).upper())] = p
+                    # 1. ပုံစံသစ်: PO WH SKU (e.g. "768363 PLW256 LH.pdf")
+                    m_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2})\b", p.name, re.IGNORECASE)
+                    # 2. ပုံစံဟောင်း: PO SKU WH (e.g. "768363 LH PLW256.pdf")
+                    m_old = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2}).*?\b([A-Z]{2,3}\d{3})\b", p.name, re.IGNORECASE)
+
+                    if m_new:
+                        pkl_map[(m_new.group(1), m_new.group(3).upper(), m_new.group(2).upper())] = p
+                    elif m_old:
+                        pkl_map[(m_old.group(1), m_old.group(2).upper(), m_old.group(3).upper())] = p
                 
                 req_pos = set()
                 inv_infos = [] 
@@ -414,7 +420,7 @@ def render_document_combiner_ui():
                             error_logs.append({"File Name": p_file.name, "Status": "Failed", "Reason": f"Matching Invoice not found for PO:{p_po}, WH:{p_wh}", "Type": "Packing List"})
                                 
                 if count > 0:
-                    add_log(st.session_state.current_user, f"Merged {count} docs")
+                    add_log(st.session_state.get('current_user', 'Unknown'), f"Merged {count} docs")
                 st.session_state.combiner_res = {"count": count, "zip_data": zip_b.getvalue() if count > 0 else None, "error_logs": error_logs}
                 st.rerun()
 
