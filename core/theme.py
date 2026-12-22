@@ -11,45 +11,62 @@ def inject_theme():
         .stApp { background-color: #0F172A !important; }
         h1, h2, h3, p, label, span { color: #F8FAFC !important; }
         [data-testid="stHeader"] { background-color: transparent !important; }
-        
-        /* ၂။ Menu (Segmented Control) ၏ ခေါင်းမာသော အဖြူရောင်နောက်ခံအားလုံးကို ရှင်းလင်းခြင်း */
-        div[data-testid="stSegmentedControl"] {
+
+        /* ၂။ Menu (Select Tool - Segmented Control / Button Group) */
+        div[data-testid="stSegmentedControl"],
+        div[data-testid="stButtonGroup"] {
             background-color: #1E293B !important;
             border: 1px solid #475569 !important;
-            border-radius: 8px !important;
+            border-radius: 10px !important;
             padding: 4px !important;
         }
-        
-        /* ရွေးချယ်မထားသော အစိတ်အပိုင်းအားလုံးကို အတင်းအကျပ် အကြည်ရောင် ပြောင်းပစ်ခြင်း */
-        div[data-testid="stSegmentedControl"] *:not([aria-checked="true"]):not([data-selected="true"]) {
-            background: transparent !important;
-            background-color: transparent !important;
-        }
-        
-        /* စာသားအားလုံးကို ပုံမှန်အချိန်တွင် မီးခိုးဖျော့ရောင် ထားရှိခြင်း */
-        div[data-testid="stSegmentedControl"] p,
-        div[data-testid="stSegmentedControl"] span {
-            color: #94A3B8 !important;
-        }
-        
-        /* ရွေးချယ်ထားသော (Active) ဘက်ကိုသာ သီးသန့် အပြာ/မီးခိုးရင့်ရောင် နောက်ခံပေးခြင်း */
-        div[data-testid="stSegmentedControl"] [aria-checked="true"],
-        div[data-testid="stSegmentedControl"] [data-selected="true"] {
-            background-color: #334155 !important;
-            background: #334155 !important;
+
+        /* ရွေးမထားသော ခလုတ်များကို အဖြူရောင် ဖျောက်ပြီး အမှောင်ရောင် ထားခြင်း */
+        div[data-testid="stSegmentedControl"] button,
+        div[data-testid="stButtonGroup"] button {
+            background-color: #1E293B !important;
+            background: #1E293B !important;
+            color: #CBD5E1 !important;
+            border: none !important;
             border-radius: 6px !important;
         }
-        
-        /* ရွေးချယ်ထားသော ဘက်မှ စာသားကို အဖြူရောင် ထင်ထင်ရှားရှား ပြသခြင်း */
-        div[data-testid="stSegmentedControl"] [aria-checked="true"] p,
-        div[data-testid="stSegmentedControl"] [aria-checked="true"] span,
-        div[data-testid="stSegmentedControl"] [data-selected="true"] p,
-        div[data-testid="stSegmentedControl"] [data-selected="true"] span {
-            color: #FFFFFF !important;
-            font-weight: bold !important;
+        div[data-testid="stSegmentedControl"] button *,
+        div[data-testid="stButtonGroup"] button * {
+            color: #CBD5E1 !important;
+            background: transparent !important;
         }
 
-        /* ၃။ Upload Button တွင် အဖြူရောင် ဝင်နေမှုကို ဖြေရှင်းခြင်း */
+        /* ရွေးထားသော (Active) ခလုတ် */
+        div[data-testid="stSegmentedControl"] button[aria-checked="true"],
+        div[data-testid="stSegmentedControl"] button[data-selected="true"],
+        div[data-testid="stSegmentedControl"] button[aria-pressed="true"],
+        div[data-testid="stButtonGroup"] button[aria-checked="true"],
+        div[data-testid="stButtonGroup"] button[aria-pressed="true"] {
+            background-color: #334155 !important;
+            background: #334155 !important;
+            border: 1px solid #64748B !important;
+        }
+        div[data-testid="stSegmentedControl"] button[aria-checked="true"] *,
+        div[data-testid="stSegmentedControl"] button[data-selected="true"] *,
+        div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
+        div[data-testid="stButtonGroup"] button[aria-checked="true"] *,
+        div[data-testid="stButtonGroup"] button[aria-pressed="true"] * {
+            color: #FFFFFF !important;
+            font-weight: 600 !important;
+        }
+
+        /* ၃။ st.info / Alert Box */
+        [data-testid="stAlert"] {
+            background-color: #1E293B !important;
+            border: 1px solid #334155 !important;
+        }
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] span,
+        [data-testid="stAlert"] div {
+            color: #E2E8F0 !important;
+        }
+
+        /* ၄။ Upload Button & Dropzone */
         [data-testid="stFileUploaderDropzone"] {
             background-color: #1E293B !important;
             border: 2px dashed #475569 !important;
@@ -60,25 +77,49 @@ def inject_theme():
             color: #FFFFFF !important;
             border: 1px solid #475569 !important;
         }
-        
-        /* ၄။ ပုံမှန် Button များ */
-        .stButton > button {
+
+        /* ၅။ ပုံမှန် Button နှင့် Primary Button များ */
+        .stButton > button,
+        button[kind="primary"],
+        button[kind="secondary"] {
             background-color: #1E293B !important;
             color: #FFFFFF !important;
             border: 1px solid #475569 !important;
         }
-        .stButton > button:hover {
+        .stButton > button p,
+        button[kind="primary"] p,
+        button[kind="secondary"] p {
+            color: #FFFFFF !important;
+        }
+        .stButton > button:hover,
+        button[kind="primary"]:hover,
+        button[kind="secondary"]:hover {
             background-color: #334155 !important;
             color: #FFFFFF !important;
         }
 
-        /* ၅။ Dropdown / Selectbox */
+        /* ၆။ Dropdown / Selectbox နှင့် ဖွင့်လာသော Menu List */
         div[data-baseweb="select"] > div,
         div[data-baseweb="select"] > div:hover,
-        div[data-baseweb="select"] > div:focus {
+        div[data-baseweb="select"] > div:focus,
+        div[data-baseweb="select"] input {
             background-color: #1E293B !important;
             color: #FFFFFF !important;
-            border: 1px solid #475569 !important;
+            border-color: #475569 !important;
+        }
+        div[data-baseweb="select"] span,
+        div[data-baseweb="select"] svg {
+            color: #FFFFFF !important;
+            fill: #FFFFFF !important;
+        }
+        div[data-baseweb="popover"],
+        ul[role="listbox"],
+        li[role="option"] {
+            background-color: #1E293B !important;
+            color: #FFFFFF !important;
+        }
+        li[role="option"]:hover {
+            background-color: #334155 !important;
         }
         </style>
         """
