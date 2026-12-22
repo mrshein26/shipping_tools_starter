@@ -134,7 +134,7 @@ def _extract_packing_list_filename(doc, fallback_name: str) -> str:
 # =========================================================
 # UI RENDER FUNCTION
 # =========================================================
-def render_pdf_stamper_ui():    
+    def render_pdf_stamper_ui():    
 
 # =========================================================
 # UI RENDER FUNCTION
