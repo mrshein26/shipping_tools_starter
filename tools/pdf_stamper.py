@@ -103,16 +103,18 @@ def _stamp_one_pdf(file_name: str, raw_pdf: bytes, stamp_bytes: bytes, doc_type:
     doc = fitz.open(stream=raw_pdf, filetype="pdf")
     text = " ".join(page.get_text() for page in doc)
     base_name = _build_output_base_name(file_name, text)
+    output_name = f"{base_name}.pdf"
 
     if doc_type == "Invoice":
         _stamp_invoice(doc, stamp_bytes)
     else:
         _stamp_packing_list(doc, stamp_bytes)
+        output_name = _extract_packing_list_filename(doc, output_name)
 
     output = io.BytesIO()
     doc.save(output)
     doc.close()
-    return f"{base_name}.pdf", output.getvalue()
+    return output_name, output.getvalue()
 
 
 def _build_output_base_name(file_name: str, text: str) -> str:
@@ -144,6 +146,30 @@ def _stamp_packing_list(doc, stamp_bytes: bytes) -> None:
     matches = page.search_for("Product weight")
     rect = fitz.Rect(380, matches[0].y0 + 30, 520, matches[0].y0 + 100) if matches else fitz.Rect(400, 620, 540, 690)
     page.insert_image(rect, stream=stamp_bytes)
+
+
+def _extract_packing_list_filename(doc, fallback_name: str) -> str:
+    text = doc[0].get_text("text")
+
+    # 1. Delivery no (ဂဏန်း ၆ လုံး) နဲ့ PM / နိုင်ငံကုတ် (CO, GB, MX, CA, OT, OE, SW, OU...)
+    del_match = re.search(
+        r"Delivery\s*no[:\s]*([0-9]{6})/[^/]+/([A-Za-z0-9]+)",
+        text,
+        re.IGNORECASE,
+    )
+    delivery_no = del_match.group(1) if del_match else ""
+    pm_code = del_match.group(2).upper() if del_match else ""
+
+    # 2. Warehouse code (Final receiver အောက်က code)
+    wh_match = re.search(r"Final\s*receiver\s*\n\s*([A-Z0-9]+)", text, re.IGNORECASE)
+    wh_code = wh_match.group(1).upper() if wh_match else ""
+
+    # အချက် ၃ ခုလုံး စုံရင် "768047 COW202 CO.pdf" ပုံစံနဲ့ ထုတ်ပေးမယ်
+    parts = [p for p in [delivery_no, wh_code, pm_code] if p]
+    if len(parts) == 3:
+        return " ".join(parts) + ".pdf"
+
+    return fallback_name
 
 
 def _dedupe_file_names(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
