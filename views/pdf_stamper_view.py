@@ -134,11 +134,6 @@ def _extract_packing_list_filename(doc, fallback_name: str) -> str:
 # =========================================================
 # UI RENDER FUNCTION
 # =========================================================
-    def render_pdf_stamper_ui():    
-
-# =========================================================
-# UI RENDER FUNCTION
-# =========================================================
 def render_pdf_stamper_ui():
     st.subheader("📄 All-in-One Automation")
     st.info("Stamping, Insert Rex Text (TR/OT), Auto merging (on/off)")
