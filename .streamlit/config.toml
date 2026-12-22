@@ -1,6 +1,10 @@
 [theme]
 base = "light"
-primaryColor = "#FF4B4B"
+primaryColor = "#2563EB"              # တောက်ပတဲ့ အပြာရောင် (Buttons & Active items)
+backgroundColor = "#FFFFFF"           # အဖြူရောင် နောက်ခံ
+secondaryBackgroundColor = "#F1F5F9"  # Sidebar နဲ့ Card နောက်ခံ (Light Slate)
+textColor = "#0F172A"                 # စာသားအရောင် (Dark Slate)
+font = "sans serif"
 
 [server]
 maxUploadSize = 500
