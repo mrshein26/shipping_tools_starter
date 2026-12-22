@@ -107,6 +107,32 @@ class MemoryFile(io.BytesIO):
     def __init__(self, name, data):
         super().__init__(data)
         self.name = name
+def _extract_packing_list_filename(doc, fallback_name: str) -> str:
+    text = doc[0].get_text("text")
+
+    # 1. Delivery no (ဂဏန်း ၆ လုံး) နဲ့ PM / နိုင်ငံကုတ် (CO, GB, MX, CA, OT, OE, SW, OU...)
+    del_match = re.search(
+        r"Delivery\s*no[:\s]*([0-9]{6})/[^/]+/([A-Za-z0-9]+)",
+        text,
+        re.IGNORECASE,
+    )
+    delivery_no = del_match.group(1) if del_match else ""
+    pm_code = del_match.group(2).upper() if del_match else ""
+
+    # 2. Warehouse code (Final receiver အောက်က code)
+    wh_match = re.search(r"Final\s*receiver\s*\n\s*([A-Z0-9]+)", text, re.IGNORECASE)
+    wh_code = wh_match.group(1).upper() if wh_match else ""
+
+    parts = [p for p in [delivery_no, wh_code, pm_code] if p]
+    if len(parts) == 3:
+        return " ".join(parts)
+
+    return fallback_name
+
+# =========================================================
+# UI RENDER FUNCTION
+# =========================================================
+def render_pdf_stamper_ui():    
 
 # =========================================================
 # UI RENDER FUNCTION
@@ -226,7 +252,8 @@ def render_pdf_stamper_ui():
                                     rect_dec = fitz.Rect(36, lowest_y + 10, last_p.rect.width - 36, last_p.rect.height - 20)
                                     last_p.insert_textbox(rect_dec, dec_txt, fontsize=9, fontname="helv", align=fitz.TEXT_ALIGN_JUSTIFY)
                                     
-                                final_name = f"{b_name} PL" if not b_name.endswith(" PL") else b_name
+                                fallback_pl = f"{b_name} PL" if not b_name.endswith(" PL") else b_name
+                                final_name = _extract_packing_list_filename(doc, fallback_pl)
                                 pl_names.append(final_name)
                                 
                             # Save & Compress
