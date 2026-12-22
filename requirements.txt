@@ -1,6 +1,6 @@
 streamlit
 PyMuPDF
-pypdf
+pypdf<7.0.0
 pdfplumber
 pandas
 openpyxl
