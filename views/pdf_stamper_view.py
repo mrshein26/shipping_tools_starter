@@ -121,8 +121,14 @@ def _extract_packing_list_filename(doc, fallback_name: str) -> str:
     delivery_no = del_match.group(1) if del_match else ""
     pm_code = del_match.group(2).upper() if del_match else ""
 
-    # 2. Warehouse code (Final receiver အောက်က code)
-    wh_match = re.search(r"Final\s*receiver\s*\n\s*([A-Z0-9]+)", text, re.IGNORECASE)
+    # 2. Warehouse code (Final receiver အောက်က code — ဥပမာ PLW256, TRW191, USW068...)
+    wh_match = re.search(
+        r"Final\s*receiver.{0,120}?\b([A-Z]{2,3}\d{3})\b",
+        text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not wh_match:
+        wh_match = re.search(r"\b([A-Z]{2,3}\d{3})\b", text, re.IGNORECASE)
     wh_code = wh_match.group(1).upper() if wh_match else ""
 
     parts = [p for p in [delivery_no, wh_code, pm_code] if p]
