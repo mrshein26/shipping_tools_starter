@@ -1,9 +1,9 @@
 [theme]
-base = "dark"
-primaryColor = "#38BDF8"              # Sky Blue (Dark နောက်ခံမှာ ပေါ်လွင်တယ်)
-backgroundColor = "#0F172A"           # Dark Navy နောက်ခံ
-secondaryBackgroundColor = "#1E293B"  # Sidebar နဲ့ Card နောက်ခံ
-textColor = "#F8FAFC"                 # အဖြူရောင် စာသား
+base = "light"
+primaryColor = "#2563EB"              # တောက်ပတဲ့ အပြာရောင် (Buttons & Active items)
+backgroundColor = "#FFFFFF"           # အဖြူရောင် နောက်ခံ
+secondaryBackgroundColor = "#F1F5F9"  # Sidebar နဲ့ Card နောက်ခံ (Light Slate)
+textColor = "#0F172A"                 # စာသားအရောင် (Dark Slate)
 font = "sans serif"
 
 [server]
