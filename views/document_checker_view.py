@@ -138,9 +138,6 @@ def format_excel_sheet(worksheet):
 # MAIN UI: DOCUMENT CHECKER
 # =========================================================
 def render_document_checker_ui():
-    st.subheader("🔍 Document Checker (SKC, Care Labels, AZO)")
-    st.info("PO နံပါတ်များသိရှိရန် Excel (PO List) ကို Upload တင်ပြီး လိုအပ်သော Document များ ပြည့်စုံမှုရှိမရှိ စစ်ဆေးနိုင်ပါသည်။")
-
     if "chk_up_key" not in st.session_state: 
         st.session_state.chk_up_key = 0
     if "doc_checker_res" not in st.session_state:
@@ -150,20 +147,23 @@ def render_document_checker_ui():
         st.session_state.chk_up_key += 1
         st.session_state.doc_checker_res = None
 
-    u_e = st.file_uploader(
-        "📊 Upload Excel/CSV (PO List for SKC, Care Label & AZO Checking)", 
-        type=["xlsx", "xls", "csv"], 
-        accept_multiple_files=True, 
-        key=f"chk_e_{st.session_state.chk_up_key}"
-    )
+    # 🎨 Card Design Container
+    with st.container(border=True):
+        st.markdown("#### 🔍 Document Checker (SKC, Care Labels, AZO)")
+        st.caption("ℹ️ PO နံပါတ်များသိရှိရန် Excel/CSV (PO List) ကို Upload တင်ပြီး လိုအပ်သော Document များ ပြည့်စုံမှုရှိမရှိ စစ်ဆေးနိုင်ပါသည်။")
 
-    st.markdown("---")
-    
-    # ခလုတ် (၃) ခု ထည့်သွင်းခြင်း
-    c1, c2, c3 = st.columns(3)
-    check_skc_cl = c1.button("🔍 Check SKC & Care Labels", width="stretch", type="primary")
-    check_azo = c2.button("🧪 Check AZO Reports", width="stretch", type="primary")
-    clear_btn = c3.button("🗑️ Clear Files", width="stretch")
+        u_e = st.file_uploader(
+            "Upload Excel/CSV (PO List for SKC, Care Label & AZO Checking)", 
+            type=["xlsx", "xls", "csv"], 
+            accept_multiple_files=True, 
+            key=f"chk_e_{st.session_state.chk_up_key}"
+        )
+
+        # ခလုတ် (၃) ခု အချိုးအစား ညှိခြင်း (2 : 2 : 1)
+        c1, c2, c3 = st.columns([2, 2, 1])
+        check_skc_cl = c1.button("🔍 Check SKC & Care Labels", use_container_width=True, type="primary")
+        check_azo = c2.button("🧪 Check AZO Reports", use_container_width=True, type="primary")
+        clear_btn = c3.button("🗑️ Clear Files", use_container_width=True)
 
     target_skus = ["CN", "OB", "RU", "OR", "MX", "LD", "TW", "CO", "EC", "JP", "OJ"]
 
@@ -244,7 +244,6 @@ def render_document_checker_ui():
                     azo_targets, global_tod = extract_azo_targets(u_e)
                     
                     if not azo_targets:
-                        # 💡 Message တွင်ပါ TR, OT ကို ပြင်ဆင်ထားပါသည်
                         st.warning("⚠️ Upload လုပ်ထားသော Excel ဖိုင်ထဲတွင် SKU 'IN', 'OI', 'TR' သို့မဟုတ် 'OT' ပါသော PO များ မတွေ့ရှိပါ။")
                     else:
                         missing_azos = []
@@ -345,14 +344,14 @@ def render_document_checker_ui():
             with tab_skc:
                 if res["missing_skcs"]:
                     st.warning(f"⚠️ Drive တွင် မရှိသေးသော Sketch များ စုစုပေါင်း: **{len(res['missing_skcs'])}** ခု")
-                    st.dataframe(res["df_skc"], width="stretch", hide_index=True)
+                    st.dataframe(res["df_skc"], use_container_width=True, hide_index=True)
                 else:
                     st.success("✅ လိုအပ်သော Sketch ဖိုင်များအားလုံး Drive တွင် ရှိပြီးဖြစ်ပါသည်။")
                     
             with tab_cl:
                 if res["missing_carelabels"]:
                     st.warning(f"⚠️ Drive တွင် မရှိသေးသော Care Labels များ စုစုပေါင်း: **{len(res['missing_carelabels'])}** ခု")
-                    st.dataframe(res["df_cl"], width="stretch", hide_index=True)
+                    st.dataframe(res["df_cl"], use_container_width=True, hide_index=True)
                 else:
                     st.success("✅ လိုအပ်သော Care Label ဖိုင်များအားလုံး Drive တွင် ရှိပြီးဖြစ်ပါသည်။")
             
@@ -363,7 +362,7 @@ def render_document_checker_ui():
                     data=res["excel_data"],
                     file_name="Missing_SKC_CareLabels_Report.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    width="stretch"
+                    use_container_width=True
                 )
 
         elif res["type"] == "azo":
@@ -372,14 +371,14 @@ def render_document_checker_ui():
             with tab_azo_miss:
                 if res["missing_azos"]:
                     st.warning(f"⚠️ Drive တွင် မရှိသေးသော AZO Reports များ: **{len(res['missing_azos'])}** ခု")
-                    st.dataframe(res["df_missing_azo"], width="stretch", hide_index=True)
+                    st.dataframe(res["df_missing_azo"], use_container_width=True, hide_index=True)
                 else:
                     st.success("✅ လိုအပ်သော AZO Report ဖိုင်များအားလုံး Drive တွင် ရှိပြီးဖြစ်ပါသည်။")
                     
             with tab_azo_exp:
                 if res["expiring_azos"]:
                     st.warning(f"⚠️ သက်တမ်းကုန်ခါနီး (သို့) ကုန်သွားသော AZO Reports များ: **{len(res['expiring_azos'])}** ခု")
-                    st.dataframe(res["df_expiring_azo"], width="stretch", hide_index=True)
+                    st.dataframe(res["df_expiring_azo"], use_container_width=True, hide_index=True)
                 else:
                     st.success("✅ သက်တမ်းကုန်ခါနီး AZO Report များ မရှိပါ။")
             
@@ -392,7 +391,7 @@ def render_document_checker_ui():
                         data=res["missing_excel"],
                         file_name=f"Missing_AZO_{res['clean_tod']}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        width="stretch"
+                        use_container_width=True
                     )
                 if res["expiring_excel"]:
                     col_d2.download_button(
@@ -400,5 +399,5 @@ def render_document_checker_ui():
                         data=res["expiring_excel"],
                         file_name=f"Expire_azo_report_{res['clean_tod']}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        width="stretch"
+                        use_container_width=True
                     )
