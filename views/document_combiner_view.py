@@ -288,10 +288,11 @@ def render_document_combiner_ui():
                 
                 # PKL များကို Map လုပ်ခြင်း (ပုံစံသစ် PO WH SKU နှင့် ပုံစံဟောင်း PO SKU WH နှစ်မျိုးလုံး ရသည်)
                 for p in ext_u_p:
-                    # 1. ပုံစံသစ်: PO WH SKU (e.g. "768363 PLW256 LH.pdf")
-                    m_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2})\b", p.name, re.IGNORECASE)
-                    # 2. ပုံစံဟောင်း: PO SKU WH (e.g. "768363 LH PLW256.pdf")
-                    m_old = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2}).*?\b([A-Z]{2,3}\d{3})\b", p.name, re.IGNORECASE)
+                    p_name = os.path.basename(getattr(p, "name", ""))
+                    # 1. ပုံစံသစ်: PO WH SKU (e.g. "765630 PLW067 SW.pdf")
+                    m_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2,3})\b", p_name, re.IGNORECASE)
+                    # 2. ပုံစံဟောင်း: PO SKU WH (e.g. "765630 SW PLW067.pdf")
+                    m_old = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2,3}).*?\b([A-Z]{2,3}\d{3})\b", p_name, re.IGNORECASE)
 
                     if m_new:
                         pkl_map[(m_new.group(1), m_new.group(3).upper(), m_new.group(2).upper())] = p
@@ -305,7 +306,8 @@ def render_document_combiner_ui():
                 for inv in ext_u_i:
                     inv.seek(0)
                     file_bytes = inv.read()
-                    po, wh = get_po_and_wh(file_bytes, inv.name)
+                    inv_name = os.path.basename(getattr(inv, "name", ""))
+                    po, wh = get_po_and_wh(file_bytes, inv_name)
                     inv_infos.append((inv, po, wh, file_bytes))
                     if po: req_pos.add(po)
 
@@ -346,25 +348,41 @@ def render_document_combiner_ui():
 
                 with zipfile.ZipFile(zip_b, "w", zipfile.ZIP_DEFLATED) as zf:
                     for inv, po, wh, file_bytes in inv_infos:
+                        inv_name = os.path.basename(getattr(inv, "name", ""))
                         sku = ""
                         # 'Temp_' ဖြင့်မစပါက SKU ကို ဖိုင်နာမည်မှ အရင်ယူရန်ကြိုးစားမည်
-                        if not inv.name.startswith("Temp_"):
-                            sku_m = re.search(r"(\d{6})(?:\s+|-)?([A-Z]{2,})?", inv.name, re.IGNORECASE)
-                            if sku_m and sku_m.group(2):
-                                sku = sku_m.group(2).upper()
+                        if not inv_name.startswith("Temp_"):
+                            m_inv_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2,3})\b", inv_name, re.IGNORECASE)
+                            m_inv_old = re.search(r"(\d{6})[\s\-]+([A-Za-z]{2,3})[\s\-]+([A-Z]{2,3}\d{3})\b", inv_name, re.IGNORECASE)
+                            if m_inv_new:
+                                po = po or m_inv_new.group(1)
+                                wh = wh or m_inv_new.group(2).upper()
+                                sku = m_inv_new.group(3).upper()
+                            elif m_inv_old:
+                                po = po or m_inv_old.group(1)
+                                sku = m_inv_old.group(2).upper()
+                                wh = wh or m_inv_old.group(3).upper()
+                            else:
+                                sku_m = re.search(r"(\d{6})(?:\s+|-)?([A-Z]{2,})?", inv_name, re.IGNORECASE)
+                                if sku_m and sku_m.group(2):
+                                    sku = sku_m.group(2).upper()
                         
                         if po and wh:
-                            if not sku:
-                                # SKU မရှိပါက PKL Map ထဲမှ PO နှင့် WH တူညီသော SKU ကို လှမ်းယူမည်
-                                matched_keys = [k for k in pkl_map.keys() if k[0] == po and k[2] == wh]
-                                if matched_keys: sku = matched_keys[0][1]
-
+                            matched_key = None
                             if sku and (po, sku, wh) in pkl_map:
+                                matched_key = (po, sku, wh)
+                            else:
+                                matched_keys = [k for k in pkl_map.keys() if k[0] == po and k[2] == wh]
+                                if matched_keys:
+                                    matched_key = matched_keys[0]
+                                    sku = matched_key[1]
+
+                            if matched_key:
                                 merger = PdfWriter()
                                 inv_pdf = io.BytesIO(file_bytes)
                                 merger.append(inv_pdf)
                                 
-                                pkl_file = pkl_map[(po, sku, wh)]
+                                pkl_file = pkl_map[matched_key]
                                 pkl_file.seek(0)
                                 merger.append(pkl_file) 
                                 
@@ -412,7 +430,7 @@ def render_document_combiner_ui():
                                 out = io.BytesIO(); merger.write(out); doc_bytes = out.getvalue()
                                 final_filename = f"{po} {sku}-{wh}.pdf" if sku else f"{po}-{wh}.pdf"
                                 zf.writestr(final_filename, doc_bytes)
-                                count += 1; used_pkls.add((po, sku, wh)) 
+                                count += 1; used_pkls.add(matched_key) 
                                 
                                 if po not in skc_pos:
                                     error_logs.append({"Type": "Sketch", "File Name": f"PO: {po}", "Status": "Warning", "Reason": "Missing Sketch file in Drive"})
