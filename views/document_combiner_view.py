@@ -24,8 +24,6 @@ from views.pdf_stamper_view import extract_files
 # TOOL 2: DOCUMENT COMBINER
 # =========================================================
 def render_document_combiner_ui():
-    st.subheader("🗂️ Document Combiner")
-    
     if "up_key" not in st.session_state: st.session_state.up_key = 0
     if "combiner_res" not in st.session_state: st.session_state.combiner_res = None
 
@@ -101,18 +99,32 @@ def render_document_combiner_ui():
 
     u_i, u_p, u_e = None, None, None
 
-    col1, col2 = st.columns(2)
-    with col1:
-        u_i = st.file_uploader("Upload INV (PDFs or ZIP)", type=["pdf", "zip"], accept_multiple_files=True, key=f"c_i_{st.session_state.up_key}")
-    with col2:
-        u_p = st.file_uploader("Upload PKL (PDFs or ZIP)", type=["pdf", "zip"], accept_multiple_files=True, key=f"c_p_{st.session_state.up_key}")
-    
-    u_e = st.file_uploader("📊 Upload Excel/CSV (PO List) for Checking", type=["xlsx", "xls", "csv"], accept_multiple_files=True, key=f"c_e_{st.session_state.up_key}")
-    
+    # 📦 Card Design Container
+    with st.container(border=True):
+        st.markdown("#### 🗂️ Document Combiner")
+        st.caption("ℹ️ Merge Invoices, Packing Lists, and auto-fetch matching Sketch/Care Labels from Google Drive.")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            u_i = st.file_uploader("Upload INV (PDFs or ZIP)", type=["pdf", "zip"], accept_multiple_files=True, key=f"c_i_{st.session_state.up_key}")
+        with col2:
+            u_p = st.file_uploader("Upload PKL (PDFs or ZIP)", type=["pdf", "zip"], accept_multiple_files=True, key=f"c_p_{st.session_state.up_key}")
+        
+        u_e = st.file_uploader("📊 Upload Excel/CSV (PO List) for Checking (Optional)", type=["xlsx", "xls", "csv"], accept_multiple_files=True, key=f"c_e_{st.session_state.up_key}")
+        
+        # 🔘 ခလုတ် (၃) ခု တစ်တန်းတည်း အချိုးကျ ထားခြင်း
+        cb_col1, cb_col2, cb_col3, _ = st.columns([2, 2.2, 1.2, 2])
+        btn_merge = cb_col1.button("🔗 Merge Documents", use_container_width=True, key="m_all", type="primary")
+        btn_check = cb_col2.button("🔍 Missing Sketch & Care Label", use_container_width=True, key="chk_missing")
+        btn_clear = cb_col3.button("🗑️ Clear Files", key="clr_merge_all", use_container_width=True)
+
+        if btn_clear:
+            clear_files()
+
     # -------------------------------------------------------------------------
     # 🔍 SKC & Care Labels Checker Section
     # -------------------------------------------------------------------------
-    if st.button("🔍 Missing Sketch & Care Label ", width="stretch", type="primary"):
+    if btn_check:
         if not u_i and not u_e:
             st.error("⚠️ လိုအပ်သော PO နံပါတ်များ သိရှိရန် INV ဖိုင်များ (သို့မဟုတ်) Excel ဖိုင်ကို အရင် Upload လုပ်ပေးပါ။")
         else:
@@ -200,14 +212,14 @@ def render_document_combiner_ui():
                         with tab_skc:
                             if missing_skcs:
                                 st.warning(f"⚠️ Drive တွင် မရှိသေးသော Sketch များ စစုပေါင်း: **{len(missing_skcs)}** ခု")
-                                st.dataframe(df_skc, width="stretch", hide_index=True)
+                                st.dataframe(df_skc, use_container_width=True, hide_index=True)
                             else:
                                 st.success("✅ လိုအပ်သော Sketch ဖိုင်များအားလုံး Drive တွင် ရှိပြီးဖြစ်ပါသည်။")
                                 
                         with tab_cl:
                             if missing_carelabels:
                                 st.warning(f"⚠️ Drive တွင် မရှိသေးသော Care Labels များ စုစုပေါင်း: **{len(missing_carelabels)}** ခု")
-                                st.dataframe(df_cl, width="stretch", hide_index=True)
+                                st.dataframe(df_cl, use_container_width=True, hide_index=True)
                             else:
                                 st.success("✅ လိုအပ်သော Care Label ဖိုင်များအားလုံး Drive တွင် ရှိပြီးဖြစ်ပါသည်။")
                         
@@ -251,7 +263,7 @@ def render_document_combiner_ui():
                                 data=towrite.getvalue(),
                                 file_name="Missing SKC & CareLabels_Report.xlsx",
                                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                width="stretch"
+                                use_container_width=True
                             )
                             log_msg = f"Checked Missing: Found {len(missing_skcs)} SKCs, {len(missing_carelabels)} CareLabels"
                             add_log(st.session_state.get('current_user', 'Unknown'), log_msg)
@@ -259,11 +271,9 @@ def render_document_combiner_ui():
                     st.error("❌ Google Drive သို့ ချိတ်ဆက်၍ မရပါ။ (Secrets.toml ရှိ gcp_service_account ကို စစ်ဆေးပါ)")
 
     # -------------------------------------------------------------------------
-    # 🔗 Merge Documents & Clear Files ခလုတ်များ အပိုင်း
+    # 🔗 Merge Documents Logic
     # -------------------------------------------------------------------------
-    cb_col1, cb_col2 = st.columns(2)
-        
-    if cb_col1.button("🔗 Merge Documents", width="stretch", key="m_all", type="primary"):
+    if btn_merge:
         if not u_i or not u_p: 
             st.error("⚠️ INV နှင့် PKL ဖိုင် နှစ်ခုလုံးကို အရင် Upload လုပ်ပေးပါ။")
         else:
@@ -424,15 +434,12 @@ def render_document_combiner_ui():
                 st.session_state.combiner_res = {"count": count, "zip_data": zip_b.getvalue() if count > 0 else None, "error_logs": error_logs}
                 st.rerun()
 
-    if cb_col2.button("🗑️ Clear Files", key="clr_merge_all", width="stretch"): 
-        clear_files()
-
     # ရလဒ်များအား ခလုတ်အပြင်ဘက်တွင် သန့်ရှင်းစွာ ပြသခြင်း
     if st.session_state.get('combiner_res'):
         res = st.session_state.combiner_res
         if res["count"] > 0:
             st.success(f"🎉 Merged {res['count']} files successfully!")
-            st.download_button("📥 Download Merged ZIP", res["zip_data"], "merged_documents.zip", width="stretch")
+            st.download_button("📥 Download Merged ZIP", res["zip_data"], "merged_documents.zip", use_container_width=True)
         else: 
             st.warning("⚠️ No matching INV and PKL found to merge.")
             
@@ -444,7 +451,7 @@ def render_document_combiner_ui():
             df_errors = df_errors[["Sr No", "Type", "File Name", "Status", "Reason"]]
             
             def highlight_alt_rows(x): return ['background-color: rgba(59, 130, 246, 0.05)' if i % 2 == 0 else '' for i in range(len(x))]
-            st.dataframe(df_errors.style.apply(highlight_alt_rows, axis=0), width="stretch", hide_index=True)
+            st.dataframe(df_errors.style.apply(highlight_alt_rows, axis=0), use_container_width=True, hide_index=True)
             
             csv_data = df_errors.to_csv(index=False).encode('utf-8')
-            st.download_button(label="📥 Download Error Report (CSV)", data=csv_data, file_name=f"Missing_Docs_Report.csv", mime="text/csv", width="stretch")
+            st.download_button(label="📥 Download Error Report (CSV)", data=csv_data, file_name=f"Missing_Docs_Report.csv", mime="text/csv", use_container_width=True)
