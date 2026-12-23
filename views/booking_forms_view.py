@@ -149,153 +149,157 @@ def render_booking_forms_ui():
         st.session_state.bkg_up_key += 1
         st.session_state.air_bkg_res = None
 
-    selected_form = st.radio(
+    selected_form = st.segmented_control(
         "Select Booking Tool",
         ["Air Booking (Excel)", "Sea Booking (Format)"],
-        horizontal=True, label_visibility="collapsed"
+        default="Sea Booking (Format)",
+        label_visibility="collapsed"
     )
-    st.markdown("---")
+    if not selected_form:
+        selected_form = "Sea Booking (Format)"
 
     TEMPLATE_DIR = "assets/templates"
 
     # [1] Air Booking (Excel)
     if selected_form == "Air Booking (Excel)":
-        st.markdown("#### ✈️ Air Booking Automation")
-        st.info("Upload **H&M Air BKG Lists.xlsx** to generate automated Air Booking Excel forms.")
-        bkg_file = st.file_uploader("Upload H&M Air BKG Lists (Excel)", type=["xlsx"], key=f"air_{st.session_state.bkg_up_key}")
-        
-        c_air1, c_air2 = st.columns(2)
-        if c_air1.button("⚡ Generate Forms", width="stretch", type="primary"):
-            if not bkg_file: 
-                st.error("❌ ကျေးဇူးပြု၍ BKG List ဖိုင်ကို Upload တင်ပေးပါ။")
-            else:
-                with st.spinner("Generating Air Booking Excel files..."):
-                    address_file = os.path.join(TEMPLATE_DIR, 'Addresses for HAWB [BKG] - 15.10.2025.xlsx')
-                    logo_image_file = 'assets/images/logo.png'
-                    stamp_image_file = 'assets/images/stamp.png' 
-                    
-                    if not os.path.exists(address_file):
-                        st.error(f"❌ Error: '{address_file}' ကို Templates ဖိုဒါထဲတွင် ရှာမတွေ့ပါ။")
-                    else:
-                        try:
-                            current_date = datetime.now().strftime("%d.%m.%y")
-                            xl = pd.ExcelFile(bkg_file)
-                            df_bkg = pd.read_excel(bkg_file, sheet_name=0, skiprows=1)
-                            df_addr = pd.read_excel(address_file, sheet_name='HAWB')
-                            tod_date = xl.sheet_names[0]
-                            
-                            light_grey = Side(style='thin', color='B0B0B0')
-                            f_bord = Border(left=light_grey, right=light_grey, top=light_grey, bottom=light_grey)
-                            d_bord = Border(right=light_grey, bottom=light_grey)
-
-                            zip_buf = io.BytesIO(); file_count = 1
-                            
-                            with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                                for _, row in df_bkg.iterrows():
-                                    if pd.isna(row.get('WH CODE')): continue
-                                    wh_code_bkg = str(row['WH CODE']).strip()
-                                    order_no = str(row['PO NO']).split('.')[0] 
-                                    depts_no = str(row['Depts']).split('.')[0] 
-                                    country_code = str(row['SKU']).strip() if not pd.isna(row.get('SKU')) else ""
-                                    
-                                    mask = df_addr['Final Receiver'].str.contains(wh_code_bkg, na=False, case=False)
-                                    addr_match = df_addr[mask]
-                                    dest_name = addr_match.iloc[0]['Destination Country'] if not addr_match.empty else "NOT FOUND"
-                                    consignee_val = addr_match.iloc[0]['HAWB Consignee '] if not addr_match.empty else "NOT FOUND"
-
-                                    wb = Workbook()
-                                    ws = wb.active
-                                    ws.title = "Air Booking Form"
-                                    ws.sheet_view.showGridLines = False
-
-                                    ws.page_setup.paperSize = ws.PAPERSIZE_A4
-                                    ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
-                                    ws.sheet_properties.pageSetUpPr.fitToPage = True
-                                    ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 1
-                                    ws.page_margins.left = 0.25; ws.page_margins.right = 0.25
-                                    ws.page_margins.top = 0.25; ws.page_margins.bottom = 0.25
-
-                                    ws.column_dimensions['A'].width = 46; ws.column_dimensions['B'].width = 80
-                                    ws.row_dimensions[1].height = 110
-                                    ws.merge_cells('A1:B1')
-                                    if os.path.exists(logo_image_file):
-                                        ws.add_image(ExcelImage(logo_image_file), 'A1')
-                                        ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
-                                        
-                                    ws.row_dimensions[2].height = 25
-                                    ws.merge_cells('A2:B2')
-                                    ws['A2'] = f" DATE: {current_date}"
-                                    ws['A2'].font, ws['A2'].alignment, ws['A2'].border = Font(size=10), Alignment(horizontal='left', vertical='center'), d_bord
-
-                                    content = [
-                                        ("SHIPPER NAME AND ADDRESS", "TENG HUI (MYANMAR) KNITTING COMPANY LIMITED\nNO.8/KHA KWIN NO.300/A, RAKHINE YOE GYI VILLAGE TRACT,\nHTAN TA BIN TOWNSHIP, YANGON REGION,\nREPUBLIC OF THE UNION OF MYANMAR."),
-                                        ("CONSIGNEE NAME AND ADDRESS", consignee_val), ("NOTIFY", "SAME AS CONSIGNEE"), ("TOD DATE", tod_date),
-                                        ("H & M ORDER NUMBER", f"{order_no}/{depts_no}"), ("DESCRIPTION OF CARGO", f"{row.get('DESCRIPTION', '')}\n{row.get('COMPOSITION', '')}"), 
-                                        ("NUMBER OF PIECES (PCS)", row.get('PCS', '')), ("NUMBER OF CARTONS (CTN)", row.get('CTNS', '')),
-                                        ("TOTAL GROSS WEIGHT (KG)", row.get('G.W', '')), ("TOTAL VOLUME (CBM)", row.get('CBM', '')),
-                                        ("MODE OF TRANSPORT", "BY AIR"), ("DESTINATION AND COUNTRY CODE", f"{dest_name} / {country_code}"),
-                                        ("FREIGHT TERM", "FREIGHT COLLECT"), ("SEASON AND DESTINATION WAREHOUSE", f"3-2026/{wh_code_bkg}"),
-                                        ("H.S CODE", row.get('HS CODE', ''))
-                                    ]
-
-                                    current_row = 3
-                                    for label, value in content:
-                                        line_count = str(value).count('\n') + 1
-                                        if "SHIPPER" in label: row_h = 85
-                                        elif "CONSIGNEE" in label or "DESCRIPTION" in label: row_h = max(50, line_count * 18) 
-                                        else: row_h = 30 
-                                        ws.row_dimensions[current_row].height = row_h
-                                        ca = ws.cell(row=current_row, column=1, value=f" {label}")
-                                        ca.font, ca.border, ca.alignment = Font(size=10), f_bord, Alignment(horizontal='left', vertical='center')
-                                        cb = ws.cell(row=current_row, column=2, value=value)
-                                        cb.font, cb.border, cb.alignment = Font(size=10), f_bord, Alignment(wrap_text=True, horizontal='left', vertical='center')
-                                        current_row += 1
-
-                                    if os.path.exists(stamp_image_file):
-                                        stamp = ExcelImage(stamp_image_file)
-                                        stamp.width = 110; stamp.height = 110
-                                        ws.add_image(stamp, f'B{current_row + 1}') 
-
-                                    xlsx_buf = io.BytesIO()
-                                    wb.save(xlsx_buf); xlsx_buf.seek(0)
-                                    zf.writestr(f"{file_count:02d}. PO {order_no}_{country_code}_{wh_code_bkg}.xlsx", xlsx_buf.read())
-                                    file_count += 1
-                                    
-                            if file_count > 1:
-                                add_log(st.session_state.current_user, f"Generated {file_count-1} Air Booking forms")
-                                st.session_state.air_bkg_res = {"count": file_count - 1, "zip_data": zip_buf.getvalue()}
-                                
-                        except Exception as e: st.error(f"❌ Error during processing: {e}")
-
-        if st.session_state.air_bkg_res:
-            res = st.session_state.air_bkg_res
-            st.success(f"✅ Generated {res['count']} Excel files successfully!")
-            st.download_button("📥 Download Generated Excel Files (ZIP)", res["zip_data"], "Air_Booking_Forms.zip", width="stretch")
+        with st.container(border=True):
+            st.markdown("#### ✈️ Air Booking Automation")
+            st.caption("ℹ️ H&M Air BKG Lists.xlsx ဖိုင်ကို Upload တင်ပြီး Air Booking Excel forms များကို အလိုအလျောက် ထုတ်ယူပါ။")
+            bkg_file = st.file_uploader("Upload H&M Air BKG Lists (Excel)", type=["xlsx"], key=f"air_{st.session_state.bkg_up_key}")
             
-        if c_air2.button("🗑️ Clear Files", width="stretch"): clear_files(); st.rerun()
+            c_air1, c_air2, _ = st.columns([2, 1, 3])
+            if c_air1.button("⚡ Generate Forms", use_container_width=True, type="primary"):
+                if not bkg_file: 
+                    st.error("❌ ကျေးဇူးပြု၍ BKG List ဖိုင်ကို Upload တင်ပေးပါ။")
+                else:
+                    with st.spinner("Generating Air Booking Excel files..."):
+                        address_file = os.path.join(TEMPLATE_DIR, 'Addresses for HAWB [BKG] - 15.10.2025.xlsx')
+                        logo_image_file = 'assets/images/logo.png'
+                        stamp_image_file = 'assets/images/stamp.png' 
+                        
+                        if not os.path.exists(address_file):
+                            st.error(f"❌ Error: '{address_file}' ကို Templates ဖိုဒါထဲတွင် ရှာမတွေ့ပါ။")
+                        else:
+                            try:
+                                current_date = datetime.now().strftime("%d.%m.%y")
+                                xl = pd.ExcelFile(bkg_file)
+                                df_bkg = pd.read_excel(bkg_file, sheet_name=0, skiprows=1)
+                                df_addr = pd.read_excel(address_file, sheet_name='HAWB')
+                                tod_date = xl.sheet_names[0]
+                                
+                                light_grey = Side(style='thin', color='B0B0B0')
+                                f_bord = Border(left=light_grey, right=light_grey, top=light_grey, bottom=light_grey)
+                                d_bord = Border(right=light_grey, bottom=light_grey)
+
+                                zip_buf = io.BytesIO(); file_count = 1
+                                
+                                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for _, row in df_bkg.iterrows():
+                                        if pd.isna(row.get('WH CODE')): continue
+                                        wh_code_bkg = str(row['WH CODE']).strip()
+                                        order_no = str(row['PO NO']).split('.')[0] 
+                                        depts_no = str(row['Depts']).split('.')[0] 
+                                        country_code = str(row['SKU']).strip() if not pd.isna(row.get('SKU')) else ""
+                                        
+                                        mask = df_addr['Final Receiver'].str.contains(wh_code_bkg, na=False, case=False)
+                                        addr_match = df_addr[mask]
+                                        dest_name = addr_match.iloc[0]['Destination Country'] if not addr_match.empty else "NOT FOUND"
+                                        consignee_val = addr_match.iloc[0]['HAWB Consignee '] if not addr_match.empty else "NOT FOUND"
+
+                                        wb = Workbook()
+                                        ws = wb.active
+                                        ws.title = "Air Booking Form"
+                                        ws.sheet_view.showGridLines = False
+
+                                        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+                                        ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
+                                        ws.sheet_properties.pageSetUpPr.fitToPage = True
+                                        ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 1
+                                        ws.page_margins.left = 0.25; ws.page_margins.right = 0.25
+                                        ws.page_margins.top = 0.25; ws.page_margins.bottom = 0.25
+
+                                        ws.column_dimensions['A'].width = 46; ws.column_dimensions['B'].width = 80
+                                        ws.row_dimensions[1].height = 110
+                                        ws.merge_cells('A1:B1')
+                                        if os.path.exists(logo_image_file):
+                                            ws.add_image(ExcelImage(logo_image_file), 'A1')
+                                            ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
+                                            
+                                        ws.row_dimensions[2].height = 25
+                                        ws.merge_cells('A2:B2')
+                                        ws['A2'] = f" DATE: {current_date}"
+                                        ws['A2'].font, ws['A2'].alignment, ws['A2'].border = Font(size=10), Alignment(horizontal='left', vertical='center'), d_bord
+
+                                        content = [
+                                            ("SHIPPER NAME AND ADDRESS", "TENG HUI (MYANMAR) KNITTING COMPANY LIMITED\nNO.8/KHA KWIN NO.300/A, RAKHINE YOE GYI VILLAGE TRACT,\nHTAN TA BIN TOWNSHIP, YANGON REGION,\nREPUBLIC OF THE UNION OF MYANMAR."),
+                                            ("CONSIGNEE NAME AND ADDRESS", consignee_val), ("NOTIFY", "SAME AS CONSIGNEE"), ("TOD DATE", tod_date),
+                                            ("H & M ORDER NUMBER", f"{order_no}/{depts_no}"), ("DESCRIPTION OF CARGO", f"{row.get('DESCRIPTION', '')}\n{row.get('COMPOSITION', '')}"), 
+                                            ("NUMBER OF PIECES (PCS)", row.get('PCS', '')), ("NUMBER OF CARTONS (CTN)", row.get('CTNS', '')),
+                                            ("TOTAL GROSS WEIGHT (KG)", row.get('G.W', '')), ("TOTAL VOLUME (CBM)", row.get('CBM', '')),
+                                            ("MODE OF TRANSPORT", "BY AIR"), ("DESTINATION AND COUNTRY CODE", f"{dest_name} / {country_code}"),
+                                            ("FREIGHT TERM", "FREIGHT COLLECT"), ("SEASON AND DESTINATION WAREHOUSE", f"3-2026/{wh_code_bkg}"),
+                                            ("H.S CODE", row.get('HS CODE', ''))
+                                        ]
+
+                                        current_row = 3
+                                        for label, value in content:
+                                            line_count = str(value).count('\n') + 1
+                                            if "SHIPPER" in label: row_h = 85
+                                            elif "CONSIGNEE" in label or "DESCRIPTION" in label: row_h = max(50, line_count * 18) 
+                                            else: row_h = 30 
+                                            ws.row_dimensions[current_row].height = row_h
+                                            ca = ws.cell(row=current_row, column=1, value=f" {label}")
+                                            ca.font, ca.border, ca.alignment = Font(size=10), f_bord, Alignment(horizontal='left', vertical='center')
+                                            cb = ws.cell(row=current_row, column=2, value=value)
+                                            cb.font, cb.border, cb.alignment = Font(size=10), f_bord, Alignment(wrap_text=True, horizontal='left', vertical='center')
+                                            current_row += 1
+
+                                        if os.path.exists(stamp_image_file):
+                                            stamp = ExcelImage(stamp_image_file)
+                                            stamp.width = 110; stamp.height = 110
+                                            ws.add_image(stamp, f'B{current_row + 1}') 
+
+                                        xlsx_buf = io.BytesIO()
+                                        wb.save(xlsx_buf); xlsx_buf.seek(0)
+                                        zf.writestr(f"{file_count:02d}. PO {order_no}_{country_code}_{wh_code_bkg}.xlsx", xlsx_buf.read())
+                                        file_count += 1
+                                        
+                                if file_count > 1:
+                                    add_log(st.session_state.get('current_user', 'Unknown'), f"Generated {file_count-1} Air Booking forms")
+                                    st.session_state.air_bkg_res = {"count": file_count - 1, "zip_data": zip_buf.getvalue()}
+                                    
+                            except Exception as e: st.error(f"❌ Error during processing: {e}")
+
+            if st.session_state.air_bkg_res:
+                res = st.session_state.air_bkg_res
+                st.success(f"✅ Generated {res['count']} Excel files successfully!")
+                st.download_button("📥 Download Generated Excel Files (ZIP)", res["zip_data"], "Air_Booking_Forms.zip", use_container_width=True)
+                
+            if c_air2.button("🗑️ Clear Files", use_container_width=True): clear_files(); st.rerun()
 
     # [2] H&M Converter
     elif selected_form == "Sea Booking (Format)":
-        st.markdown("#### 📝 H&M Booking List Converter")
-        st.info("H&M SEA BOOKING LIST ဖိုင်ကို အောက်တွင် တင်ပေးပါ။")
-        uploaded_hm_file = st.file_uploader("Upload Excel File", type=["xlsx"], key=f"hm_{st.session_state.bkg_up_key}")
+        with st.container(border=True):
+            st.markdown("#### 🚢 H&M Booking List Converter")
+            st.caption("ℹ️ H&M SEA BOOKING LIST (.xlsx) ဖိုင်ကို အောက်တွင် တင်ပေးပါ။")
+            uploaded_hm_file = st.file_uploader("Upload Excel File", type=["xlsx"], key=f"hm_{st.session_state.bkg_up_key}")
 
-        c_hm1, c_hm2 = st.columns(2)
-        if c_hm1.button("⚡ Convert File", width="stretch", type="primary"):
-            if not uploaded_hm_file: st.error("❌ ကျေးဇူးပြု၍ H&M Booking List ဖိုင်ကို အရင် Upload တင်ပေးပါ။")
-            else:
-                with st.spinner("Converting Data..."):
-                    try:
-                        converted_file = convert_hm_booking(uploaded_hm_file)
-                        st.success("✅ အောင်မြင်စွာ ပြောင်းလဲပြီးပါပြီ!")
-                        add_log(st.session_state.current_user, "Converted H&M Booking List")
-                        st.download_button(
-                            label="⬇️ Download Converted Result",
-                            data=converted_file,
-                            file_name=f"Converted_{uploaded_hm_file.name}",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            width="stretch"
-                        )
-                    except Exception as e: st.error(f"ဖိုင်ပြောင်းလဲရာတွင် အမှားအယွင်းဖြစ်ပေါ်နေပါသည်: {e}")
-                        
-        if c_hm2.button("🗑️ Clear Files", width="stretch"): clear_files(); st.rerun()
+            c_hm1, c_hm2, _ = st.columns([2, 1, 3])
+            if c_hm1.button("⚡ Convert File", use_container_width=True, type="primary"):
+                if not uploaded_hm_file: st.error("❌ ကျေးဇူးပြု၍ H&M Booking List ဖိုင်ကို အရင် Upload တင်ပေးပါ။")
+                else:
+                    with st.spinner("Converting Data..."):
+                        try:
+                            converted_file = convert_hm_booking(uploaded_hm_file)
+                            st.success("✅ အောင်မြင်စွာ ပြောင်းလဲပြီးပါပြီ!")
+                            add_log(st.session_state.get('current_user', 'Unknown'), "Converted H&M Booking List")
+                            st.download_button(
+                                label="⬇️ Download Converted Result",
+                                data=converted_file,
+                                file_name=f"Converted_{uploaded_hm_file.name}",
+                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                use_container_width=True
+                            )
+                        except Exception as e: st.error(f"ဖိုင်ပြောင်းလဲရာတွင် အမှားအယွင်းဖြစ်ပေါ်နေပါသည်: {e}")
+                            
+            if c_hm2.button("🗑️ Clear Files", use_container_width=True): clear_files(); st.rerun()
