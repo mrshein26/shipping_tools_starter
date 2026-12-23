@@ -71,7 +71,9 @@ def get_po_and_wh_local(file_bytes, filename):
             po_match = re.search(r"(?:H&M|HM)\s*Order\s*No[^\d]*(\d{6})", text, re.IGNORECASE)
             if po_match: po_no = po_match.group(1)
                 
-            wh_match = re.search(r"\b([A-Z]{2,3}\d{3})\b", text)
+            wh_match = re.search(r"Warehouse\s*ID.{0,80}?\b([A-Z]{2,3}\d{3})\b", text, re.IGNORECASE | re.DOTALL)
+            if not wh_match:
+                wh_match = re.search(r"\b([A-Z]{2,3}\d{3})\b", text)
             if wh_match: wh_code = wh_match.group(1).upper()
             
             doc.close()
@@ -94,7 +96,9 @@ def get_po_and_wh_local(file_bytes, filename):
                     pm = re.search(r"(?:H&M|HM)\s*Order\s*No[^\d]*(\d{6})", text, re.IGNORECASE)
                     if pm: po_no = pm.group(1)
                 if not wh_code:
-                    wm = re.search(r"\b([A-Z]{2,3}\d{3})\b", text)
+                    wm = re.search(r"Warehouse\s*ID.{0,80}?\b([A-Z]{2,3}\d{3})\b", text, re.IGNORECASE | re.DOTALL)
+                    if not wm:
+                        wm = re.search(r"\b([A-Z]{2,3}\d{3})\b", text)
                     if wm: wh_code = wm.group(1).upper()
                 doc.close()
             except Exception:
@@ -107,6 +111,27 @@ class MemoryFile(io.BytesIO):
     def __init__(self, name, data):
         super().__init__(data)
         self.name = name
+
+
+def _extract_invoice_filename(text: str, fallback_name: str) -> str:
+    # 1. PO Number (H&M Order No သို့မဟုတ် HM Order No နောက်က ဂဏန်း ၆ လုံး)
+    hm_m = re.search(r"(?:H&M|HM)\s*Order\s*No[:\s]*(\d{6})", text, re.IGNORECASE)
+    po = hm_m.group(1) if hm_m else ""
+
+    # 2. Warehouse ID (Warehouse ID အောက်က code — ဥပမာ CAW388, MXW251, PLW067, SEW065)
+    wh_m = re.search(r"Warehouse\s*ID.{0,80}?\b([A-Z]{2,3}\d{3})\b", text, re.IGNORECASE | re.DOTALL)
+    if not wh_m:
+        wh_m = re.search(r"\b([A-Z]{2,3}\d{3})\b", text)
+    wh = wh_m.group(1).upper() if wh_m else ""
+
+    # 3. SKU / Destination Code (Final Destination အောက်က အက္ခရာ ၂ လုံး — ဥပမာ DR, LD, SW)
+    dest_m = re.search(r"Final\s*Destination:.{0,80}?\b([A-Z]{2})\b", text, re.IGNORECASE | re.DOTALL)
+    ds = dest_m.group(1).upper() if dest_m else ""
+
+    parts = [p for p in [po, wh, ds] if p]
+    if len(parts) == 3:
+        return " ".join(parts)
+    return fallback_name
 
 
 def _extract_packing_list_filename(doc, fallback_name: str) -> str:
@@ -210,7 +235,7 @@ def render_pdf_stamper_ui():
                             else:
                                 doc_type = "PackingList" if "pl" in up_pdf.name.lower() else "Invoice"
 
-                            # 🏷️ PO & Dest (For Filename Generation inside ZIP)
+                            # 🏷️ PO & Dest (Fallback အတွက်)
                             hm_m = re.search(r"H&M Order No:\s*(\d{6})", text)
                             dest_m = re.search(r"Final Destination:.*?\b([A-Z]{2})\b", text, re.DOTALL)
                             po = hm_m.group(1).strip() if hm_m else ""
@@ -232,7 +257,8 @@ def render_pdf_stamper_ui():
                                 if not found: 
                                     doc[-1].insert_image(fitz.Rect(450, 700, 560, 745), stream=inv_stamp_bytes)
                                     
-                                final_name = b_name
+                                # ✅ မူရင်းဖိုင်နာမည် ဘယ်လိုလာလာ PO WH SKU ပုံစံ ထုတ်ပေးမည်
+                                final_name = _extract_invoice_filename(text, b_name)
                                 inv_names.append(final_name)
                                 
                             else: # PackingList
@@ -297,7 +323,7 @@ def render_pdf_stamper_ui():
                                 
                         total_processed = len(inv_results) + len(pl_results)
                         if total_processed > 0:
-                            add_log(st.session_state.current_user, f"Auto-Stamped {len(inv_results)} Invoices & {len(pl_results)} PLs")
+                            add_log(st.session_state.get('current_user', 'Unknown'), f"Auto-Stamped {len(inv_results)} Invoices & {len(pl_results)} PLs")
                             st.session_state.stamper_res = {
                                 "type": "stamped_only",
                                 "data": zip_buf.getvalue(), 
@@ -307,9 +333,9 @@ def render_pdf_stamper_ui():
                     else:
                         st.info("🔄 Auto-Merge ဖွင့်ထားသဖြင့် Document Combiner လုပ်ငန်းစဉ်ကို ဆက်လက်လုပ်ဆောင်နေပါသည် (Google Drive မှ ဖိုင်များ ရယူနေပါသည်)...")
                         
-                        # မှတ်ဉာဏ်ထဲရှိ တံဆိပ်တုံးထုပြီးသား ဖိုင်များကို Combiner သုံးနိုင်ရန် ပြောင်းလဲခြင်း
-                        ext_u_i = [MemoryFile(orig_name, b) for _, b, orig_name in inv_results]
-                        ext_u_p = [MemoryFile(orig_name, b) for _, b, orig_name in pl_results]
+                        # ✅ ထွက်လာသည့် စံနှုန်းမီ နာမည် (PO WH SKU.pdf) ဖြင့် Combiner သို့ ပို့မည်
+                        ext_u_i = [MemoryFile(f"{n}.pdf", b) for n, b, _ in inv_results]
+                        ext_u_p = [MemoryFile(f"{n}.pdf", b) for n, b, _ in pl_results]
                         
                         drive_service = authenticate_gdrive_local()
                         if not drive_service:
@@ -329,11 +355,14 @@ def render_pdf_stamper_ui():
                             pkl_map = {}
                             ext_u_s = []
                             
-                            # 💡 1. PKL များကို Map လုပ်ခြင်း (WH Code ဖမ်းယူခြင်းအပါအဝင်)
+                            # 💡 1. PKL များကို Map လုပ်ခြင်း (ပုံစံသစ် PO WH SKU နှင့် ပုံစံဟောင်း PO SKU WH နှစ်မျိုးလုံး ရသည်)
                             for p in ext_u_p:
-                                m = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2}).*?\b([A-Z]{2,3}\d{3})\b", p.name, re.IGNORECASE)
-                                if m: 
-                                    pkl_map[(m.group(1), m.group(2).upper(), m.group(3).upper())] = p
+                                m_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2})\b", p.name, re.IGNORECASE)
+                                m_old = re.search(r"(\d{6})(?:\s+|-)?([A-Za-z]{2}).*?\b([A-Z]{2,3}\d{3})\b", p.name, re.IGNORECASE)
+                                if m_new:
+                                    pkl_map[(m_new.group(1), m_new.group(3).upper(), m_new.group(2).upper())] = p
+                                elif m_old:
+                                    pkl_map[(m_old.group(1), m_old.group(2).upper(), m_old.group(3).upper())] = p
 
                             req_pos = set()
                             inv_infos = [] 
@@ -375,11 +404,14 @@ def render_pdf_stamper_ui():
                             with zipfile.ZipFile(zip_b, "w", zipfile.ZIP_DEFLATED) as zf:
                                 for inv, po, wh, file_bytes in inv_infos:
                                     sku = ""
-                                    # 'Temp_' ဖြင့်မစပါက SKU ကို ဖိုင်နာမည်မှ အရင်ယူရန်ကြိုးစားမည်
+                                    # 'Temp_' ဖြင့်မစပါက SKU ကို ဖိုင်နာမည် (PO WH SKU သို့မဟုတ် PO SKU WH) မှ ယူမည်
                                     if not inv.name.startswith("Temp_"):
-                                        sku_m = re.search(r"(\d{6})(?:\s+|-)?([A-Z]{2,})?", inv.name, re.IGNORECASE)
-                                        if sku_m and sku_m.group(2):
-                                            sku = sku_m.group(2).upper()
+                                        m_inv_new = re.search(r"(\d{6})\s+([A-Z]{2,3}\d{3})\s+([A-Za-z]{2})\b", inv.name, re.IGNORECASE)
+                                        m_inv_old = re.search(r"(\d{6})(?:\s+|-)?([A-Z]{2,})?", inv.name, re.IGNORECASE)
+                                        if m_inv_new:
+                                            sku = m_inv_new.group(3).upper()
+                                        elif m_inv_old and m_inv_old.group(2):
+                                            sku = m_inv_old.group(2).upper()
                                     
                                     if po and wh:
                                         if not sku:
@@ -439,7 +471,7 @@ def render_pdf_stamper_ui():
                                                     except: pass
 
                                             out = io.BytesIO(); merger.write(out); doc_bytes = out.getvalue()
-                                            final_filename = f"{po} {sku}-{wh}.pdf" if sku else f"{po}-{wh}.pdf"
+                                            final_filename = f"{po} {wh} {sku}.pdf" if sku else f"{po} {wh}.pdf"
                                             zf.writestr(final_filename, doc_bytes)
                                             count += 1; used_pkls.add((po, sku, wh)) 
                                             
@@ -459,7 +491,7 @@ def render_pdf_stamper_ui():
                                         error_logs.append({"File Name": p_file.name, "Status": "Failed", "Reason": f"Matching Invoice not found for PO:{p_po}, WH:{p_wh}", "Type": "Packing List"})
                                             
                             if count > 0:
-                                add_log(st.session_state.current_user, f"Auto-Stamped & Merged {count} docs")
+                                add_log(st.session_state.get('current_user', 'Unknown'), f"Auto-Stamped & Merged {count} docs")
                             st.session_state.stamper_res = {
                                 "type": "merged",
                                 "count": count, 
