@@ -15,8 +15,9 @@ from reportlab.lib.pagesizes import letter
 from pypdf import PdfReader, PdfWriter
 
 # 💡 Excel Forms များအတွက် လိုအပ်သော Imports များ
+import openpyxl
 from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
 from openpyxl.drawing.image import Image as ExcelImage
 
 from core.utils import add_log, extract_files
@@ -52,18 +53,12 @@ def compress_pdf_bytes(pdf_bytes, gs_setting="/ebook"):
             
     return pdf_bytes
 
-import pandas as pd
-import io
-import openpyxl
-from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
-
 # =========================================================
 # HELPER: H&M BOOKING CONVERTER (COMBINED INTO 1 SHEET)
 # =========================================================
 def convert_hm_booking(uploaded_file):
     output = io.BytesIO()
     
-    # 1. ဖွက်ထားသော (Hidden) Sheet များကို မဖတ်ဘဲ မြင်ရသော Sheet ကိုသာ ရွေးချယ်ခြင်း
     wb = openpyxl.load_workbook(uploaded_file, read_only=True)
     visible_sheets = [sheet.title for sheet in wb.worksheets if sheet.sheet_state == 'visible']
     wb.close()
@@ -71,7 +66,6 @@ def convert_hm_booking(uploaded_file):
     xls = pd.ExcelFile(uploaded_file)
     all_rows = []
     
-    # 💡 2. မူရင်းဖိုင်၏ အပေါ်ဆုံး Header ခေါင်းစဉ်ကို ယူရန်
     main_title = ""
     if visible_sheets:
         try:
@@ -159,13 +153,11 @@ def convert_hm_booking(uploaded_file):
     
     with pd.ExcelWriter(output, engine='openpyxl') as writer:
         if not res_df.empty:
-            # 💡 3. အပေါ်ဆုံး Row ကို Header အတွက် ချန်ထားပေးရန် (startrow=1)
             res_df.to_excel(writer, index=False, sheet_name='RESULT', startrow=1)
             ws = writer.sheets['RESULT']
             
             ws.sheet_view.showGridLines = False
             
-            # 💡 4. မူရင်း Title Header ကို အပေါ်ဆုံး၌ ရေးသားခြင်း
             if main_title:
                 ws['A1'] = main_title
             ws.merge_cells('A1:G1')
@@ -173,16 +165,13 @@ def convert_hm_booking(uploaded_file):
             ws['A1'].alignment = Alignment(horizontal="left", vertical="center")
             ws.row_dimensions[1].height = 30
             
-            # Column Widths
             col_widths = {'A': 6, 'B': 15, 'C': 65, 'D': 15, 'E': 12, 'F': 12, 'G': 12}
             for col, width in col_widths.items():
                 ws.column_dimensions[col].width = width
                 
-            # Freeze Panes ကို Row 3 မှ စတင်ရန် ပြင်ဆင်ခြင်း
             ws.freeze_panes = 'A3'
             ws.auto_filter.ref = f"A2:G{ws.max_row}"
             
-            # Formatting Objects
             header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
             header_font = Font(color="FFFFFF", bold=True)
             zebra_fill_1 = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
@@ -192,7 +181,6 @@ def convert_hm_booking(uploaded_file):
             align_left = Alignment(horizontal="left", vertical="center", wrap_text=True)
             align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
             
-            # Borders
             thin_border = Border(
                 left=Side(style='thin', color='000000'),
                 right=Side(style='thin', color='000000'),
@@ -200,7 +188,6 @@ def convert_hm_booking(uploaded_file):
                 bottom=Side(style='thin', color='000000')
             )
             
-            # (min_row=2 ဖြစ်သွားပါမည်)
             for row_idx, row in enumerate(ws.iter_rows(min_row=2, max_col=7)):
                 if row_idx == 0:
                     ws.row_dimensions[row[0].row].height = 25
@@ -218,9 +205,9 @@ def convert_hm_booking(uploaded_file):
                     for col_idx, cell in enumerate(row):
                         cell.fill = current_fill
                         cell.border = thin_border
-                        if col_idx == 2:  # DESCRIPTION
+                        if col_idx == 2:
                             cell.alignment = align_left
-                        elif col_idx in [4, 5, 6]:  # CTNS, G.W, CBM
+                        elif col_idx in [4, 5, 6]:
                             cell.alignment = align_right
                         else:
                             cell.alignment = align_center
@@ -514,8 +501,6 @@ def generate_cover_sheets(excel_file, template_path, do_compress=False):
 # MAIN VIEW RENDER
 # =========================================================
 def render_extract_forms_ui():
-    st.subheader("📝 Extract Forms")
-    
     if "form_up_key" not in st.session_state: 
         st.session_state.form_up_key = 0
     if "air_bkg_res" not in st.session_state:
@@ -529,500 +514,506 @@ def render_extract_forms_ui():
     if not os.path.exists(TEMPLATE_DIR): 
         os.makedirs(TEMPLATE_DIR)
 
-    # 🗂️ ဖောင်အမျိုးအစား ရွေးချယ်ခြင်း
-    st.write("Please select the required Form Type:")
-    selected_form = st.radio(
-        "Select Form Type",
-        ["Declaration of NWPM (CN)", "Statement of Origin (CA,DR)", "DMAM (JP)", "Org Criterion (IN)", "Cover Sheet", "Certificate of Origin (CL)"],
-        horizontal=True, label_visibility="collapsed", key="form_selector"
-    )
-    
-    st.markdown("<br>", unsafe_allow_html=True) 
-    
-    do_compress = st.toggle("🗜️ **Compress Output PDFs**", value=True)
+    # 🗂️ Form Type Selectbox နှင့် Compress Toggle ကို တစ်တန်းတည်း ထားခြင်း
+    c_top1, c_top2 = st.columns([3, 1], vertical_alignment="center")
+    with c_top1:
+        selected_form = st.selectbox(
+            "Select Form Type",
+            [
+                "Declaration of NWPM (CN)",
+                "Statement of Origin (CA,DR)",
+                "DMAM (JP)",
+                "Org Criterion (IN)",
+                "Cover Sheet",
+                "Certificate of Origin (CL)"
+            ],
+            label_visibility="collapsed",
+            key="form_selector"
+        )
+    with c_top2:
+        do_compress = st.toggle("🗜️ **Compress Output PDFs**", value=True)
+
     if do_compress and not shutil.which("gs"):
         st.warning("⚠️ သင့်စက်တွင် Ghostscript ကို Install မလုပ်ထားပါ။ Compression အလုပ်လုပ်မည် မဟုတ်ပါ။")
-        
-    st.markdown("---")
 
-    # [1] Declaration of NWPM (CN)
-    if selected_form == "Declaration of NWPM (CN)":
-        st.markdown("#### 📄 Declaration of Non Wood Packaging Materials")
-        st.info("Upload CN, OB Invoice PDFs to extract the Forms.")
-        inv_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"cn_{st.session_state.form_up_key}")
-        
-        c1, c2 = st.columns(2)
-        if c1.button("⚡ Generate Forms", width="stretch", type="primary", key="btn_ex_dec"):
-            if not inv_files: 
-                st.error("❌ Please upload Invoice PDF files first.")
-            else:
-                with st.spinner("Generating Exporter Declarations..."):
-                    template_file = os.path.join(TEMPLATE_DIR, "Declaration_Template.pdf")
-                    if not os.path.exists(template_file): 
-                        st.error(f"❌ Master template file `{template_file}` not found!")
-                    else:
-                        extracted_files = extract_files(inv_files)
-                        zip_buffer = io.BytesIO()
-                        success_count = 0
-                        
-                        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                            for f_obj in extracted_files:
-                                try:
-                                    f_obj.seek(0)
-                                    data = extract_invoice_data_for_dec(f_obj.read())
-                                    generated_pdf = generate_declaration_pdf(template_file, data)
-                                    if generated_pdf:
-                                        if do_compress:
-                                            generated_pdf = compress_pdf_bytes(generated_pdf)
-                                        zf.writestr(f"{os.path.splitext(f_obj.name)[0]}_NWPM.pdf", generated_pdf)
-                                        success_count += 1
-                                except Exception as e: 
-                                    st.error(f"Error processing {f_obj.name}: {e}")
-                                    
-                        if success_count > 0:
-                            st.success(f"✅ Successfully generated {success_count} Declaration Forms!")
-                            add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} NWPM(CN)")
-                            st.download_button("📥 Download Generated Forms (ZIP)", zip_buffer.getvalue(), "Exporter_Declarations_NWPM(CN).zip", "application/zip", width="stretch")
-                            
-        if c2.button("🗑️ Clear Files", width="stretch", key="clr_ex_dec"): 
-            clear_files()
-            st.rerun()
+    # 📦 Card Design Container
+    with st.container(border=True):
 
-    # [2] Statement of Origin (CA,DR)
-    elif selected_form == "Statement of Origin (CA,DR)":
-        st.markdown("#### 📝 Statement of Origin, Transport Document, Certificate of Origin, Canada Customs Invoice")
-        st.info("Upload CA,DR Invoice PDFs to extract the Forms.")
-        
-        template_file = os.path.join(TEMPLATE_DIR, "CA Template.pdf")
-        if not os.path.exists(template_file):
-            st.error(f"❌ Error: '{template_file}' template ကို `assets/templates/` ထဲတွင် ရှာမတွေ့ပါ။")
-        else:
-            with open(template_file, "rb") as f: 
-                ca_template_bytes = f.read()
-                
-            ca_inv_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"ca_inv_{st.session_state.form_up_key}")
+        # [1] Declaration of NWPM (CN)
+        if selected_form == "Declaration of NWPM (CN)":
+            st.markdown("#### 📄 Declaration of Non Wood Packaging Materials")
+            st.caption("ℹ️ Upload CN, OB Invoice PDFs to extract the Forms.")
+            inv_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"cn_{st.session_state.form_up_key}")
             
-            c_ca1, c_ca2 = st.columns(2)
-            if c_ca1.button("⚡ Generate Forms", key="btn_gen_ca", width="stretch", type="primary"):
-                if not ca_inv_files: 
-                    st.error("⚠️ ကျေးဇူးပြု၍ Invoice PDF ဖိုင်များကို အရင် Upload တင်ပေးပါ။")
+            c1, c2, _ = st.columns([2, 1, 3])
+            if c1.button("⚡ Generate Forms", use_container_width=True, type="primary", key="btn_ex_dec"):
+                if not inv_files: 
+                    st.error("❌ Please upload Invoice PDF files first.")
                 else:
-                    with st.spinner("Processing All Pages of Statement & Certificate Forms... (Compression may take a while)"):
-                        try:
-                            extracted_ca_files = extract_files(ca_inv_files)
+                    with st.spinner("Generating Exporter Declarations..."):
+                        template_file = os.path.join(TEMPLATE_DIR, "Declaration_Template.pdf")
+                        if not os.path.exists(template_file): 
+                            st.error(f"❌ Master template file `{template_file}` not found!")
+                        else:
+                            extracted_files = extract_files(inv_files)
                             zip_buffer = io.BytesIO()
                             success_count = 0
                             
                             with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                                for f_obj in extracted_ca_files:
+                                for f_obj in extracted_files:
                                     try:
                                         f_obj.seek(0)
-                                        doc = fitz.open(stream=f_obj.read(), filetype="pdf")
-                                        full_text = "".join(page.get_text("text") for page in doc)
-                                        clean_text = full_text.replace('\n', ' ')
-                                        
-                                        inv_num_m = re.search(r"Number\s*:\s*([A-Z0-9\-]+)", clean_text, re.IGNORECASE) or re.search(r"Number:\s*(MYHM\d+)", clean_text, re.IGNORECASE)
-                                        inv_date_m = re.search(r"Date\s*:\s*(\d{4}-\d{2}-\d{2})", clean_text, re.IGNORECASE) or re.search(r"Date:\s*(\d{4}-\d{2}-\d{2})", clean_text, re.IGNORECASE)
-                                        order_m = re.search(r"H&M Order No\s*:\s*([\d\-]+)", clean_text, re.IGNORECASE) or re.search(r"(\d{6}-\d{4})", clean_text)
-                                        
-                                        inv_no_val = inv_num_m.group(1).strip() if inv_num_m else "N/A"
-                                        inv_date_val = inv_date_m.group(1).strip() if inv_date_m else "N/A"
-                                        inv_no_date = f"{inv_no_val} ({inv_date_val})"
-                                        order_no = order_m.group(1).strip() if order_m else "N/A"
-                                        
-                                        desc_val = "KNITTED WEAR"
-                                        comp_val = "100% COTTON"
-                                        block_match = re.search(r"Description of Goods(.*?)(?:HS Code|Container No|Total)", clean_text, re.IGNORECASE | re.DOTALL)
-                                        
-                                        if block_match:
-                                            desc_block = block_match.group(1)
-                                            desc_match = re.search(r"(Cardigan|Polo shirt|Jumper|Shirt|Sweater|T-shirt|Trousers|Shorts)\s+[A-Za-z\s]+Knitted", desc_block, re.IGNORECASE)
-                                            if desc_match: 
-                                                desc_val = desc_match.group(0).strip()
-                                                
-                                            clean_desc_block = re.sub(r"\s+", " ", desc_block).strip()
-                                            raw_matches = re.findall(r"(\d+\s*%\s*[A-Z\(\)\-]+)", clean_desc_block, re.IGNORECASE)
-                                            comp_parts = []
-                                            for match in raw_matches:
-                                                clean_part = re.sub(r"(Cardigan|Polo shirt|Jumper|Shirt|Sweater|T-shirt|Trousers|Shorts|Knitted)", "", match.strip(), flags=re.IGNORECASE).strip()
-                                                if clean_part and clean_part != "%": 
-                                                    comp_parts.append(clean_part)
-                                            if comp_parts: 
-                                                comp_val = re.sub(r"\s+", " ", " ".join(comp_parts)).strip()
-
-                                        gw_match = re.search(r"Gross Weight:\s*([\d\.\s]+(?:KG|kg)?)", clean_text, re.IGNORECASE)
-                                        gw_val = gw_match.group(1).strip().upper() if gw_match else "N/A"
-                                        pkgs_match = re.search(r"(\d+)\s*Cartons", clean_text, re.IGNORECASE)
-                                        pkgs_count = pkgs_match.group(1).strip() if pkgs_match else "N/A"
-                                        pkgs_display = f"{pkgs_count} CTNS" if pkgs_count != "N/A" else "N/A"
-                                        
-                                        try: 
-                                            formatted_date = datetime.strptime(inv_date_val, "%Y-%m-%d").strftime("%d/%m/%Y")
-                                        except: 
-                                            formatted_date = inv_date_val
-
-                                        nw_match_cci = re.search(r"Net Weight:\s*([\d\.\s]+(?:KG|kg)?)", clean_text, re.IGNORECASE)
-                                        nw_val_cci = nw_match_cci.group(1).strip().upper() if nw_match_cci else ""
-                                        hs_match_cci = re.search(r"HS Code:\s*([\d]+)", clean_text, re.IGNORECASE)
-                                        hs_val_cci = hs_match_cci.group(1).strip() if hs_match_cci else ""
-
-                                        qty_val_cci, unit_price_cci, total_amt_cci = "", "", ""
-                                        raw_ints, raw_decs = [], []
-                                        for word in clean_text.split():
-                                            word = word.strip('()[]:,;$')
-                                            if re.match(r"^[1-9][0-9,]*$", word): 
-                                                raw_ints.append(word.replace(',', ''))
-                                            elif re.match(r"^[0-9,]+\.[0-9]{2}$", word): 
-                                                raw_decs.append(word.replace(',', ''))
-                                                
-                                        all_ints = sorted(list(set([int(x) for x in raw_ints])), reverse=True)
-                                        all_decs = list(set([float(x) for x in raw_decs]))
-                                        
-                                        tot_m = re.search(r"(?:Total after Discount|Total|Amount Chargeable)[\sA-Za-z\:]*?([0-9,]+\.[0-9]{2})", clean_text, re.IGNORECASE)
-                                        explicit_t_val = float(tot_m.group(1).replace(',', '')) if tot_m else None
-
-                                        found_math = False
-                                        if explicit_t_val and explicit_t_val in all_decs:
-                                            for q_val in all_ints:
-                                                for p_val in all_decs:
-                                                    if q_val > 0 and p_val > 0 and abs((q_val * p_val) - explicit_t_val) <= 0.1:
-                                                        qty_val_cci, unit_price_cci, total_amt_cci = str(q_val), f"{p_val:.2f}", f"{explicit_t_val:.2f}"
-                                                        found_math = True
-                                                        break
-                                                if found_math: break
-                                                
-                                        if not found_math:
-                                            for q_val in all_ints:
-                                                if q_val < 2: continue
-                                                for p_val in all_decs:
-                                                    for t_val in all_decs:
-                                                        if t_val > p_val and p_val > 0 and abs((q_val * p_val) - t_val) <= 0.1:
-                                                            qty_val_cci, unit_price_cci, total_amt_cci = str(q_val), f"{p_val:.2f}", f"{t_val:.2f}"
-                                                            found_math = True
-                                                            break
-                                                    if found_math: break
-                                                if found_math: break
-                                                
-                                        if not found_math:
-                                            qty_match_cci = re.search(r"(?:Quantity|Qty|Pieces|Pcs)[^a-zA-Z0-9]*([0-9,]+)", clean_text, re.IGNORECASE) or re.search(r"([0-9,]+)[^a-zA-Z0-9]*(?:Pieces|Pcs)", clean_text, re.IGNORECASE)
-                                            qty_val_cci = qty_match_cci.group(1).strip() if qty_match_cci else ""
-                                            prices_cci = re.findall(r"(?:USD|EUR|GBP|\$|CAD)?\s*([0-9,]+\.[0-9]{2})", clean_text, re.IGNORECASE)
-                                            if len(prices_cci) >= 2: 
-                                                unit_price_cci, total_amt_cci = prices_cci[0], prices_cci[-1]
-                                            elif len(prices_cci) == 1: 
-                                                unit_price_cci, total_amt_cci = prices_cci[0], prices_cci[0]
-
-                                        qty_display = qty_val_cci
-                                        try: 
-                                            cci_date = datetime.strptime(inv_date_val, "%Y-%m-%d").strftime("%m/%d/%y")
-                                        except: 
-                                            cci_date = inv_date_val
-
-                                        # Drawing
-                                        packet = io.BytesIO()
-                                        can = canvas.Canvas(packet, pagesize=letter)
-                                        
-                                        can.setFont("Helvetica-Bold", 12)
-                                        can.drawCentredString(306, 610, "EXPORTER'S STATEMENT OF ORIGIN")
-                                        can.setFont("Helvetica", 10)
-                                        can.drawString(60, 580, "I CERTIFY THAT THE GOODS DESCRIBED IN THIS INVOICE OR IN THE ATTACHED INVOICE NO.")
-                                        can.drawString(60, 565, "REPRODUCED IN THE BENEFICIARY COUNTRY OF ORIGIN AND THAT AT LEAST")
-                                        can.drawString(80, 520, "INVOICE NO & DATE")
-                                        can.drawString(205, 520, f": {inv_no_date.upper()}")
-                                        can.drawString(80, 495, "DESCRIPTION")
-                                        can.drawString(205, 495, f": {desc_val.upper()}")
-                                        can.drawString(80, 470, "COMPOSITION")
-                                        can.drawString(205, 470, f": {comp_val.upper()}")
-                                        can.drawString(80, 445, "ORDER NO")
-                                        can.drawString(205, 445, f": {order_no.upper()}")
-                                        can.drawString(80, 410, "NAME AND TITLE")
-                                        can.drawString(205, 410, ": JIANGSU CENTURY LIAOYUAN KNITTED WEAR CO., LTD")
-                                        can.drawString(80, 385, "CORPORATION")
-                                        can.drawString(205, 385, ": TENG HUI (MYANMAR) KNITTING COMPANY LIMITED")
-                                        can.drawString(80, 360, "TELEPHONE NO")
-                                        can.drawString(205, 360, ": 09420035004")
-                                        
-                                        # P2
-                                        can.showPage()
-                                        can.setFont("Helvetica", 9)
-                                        can.drawString(400, 735, f"{inv_no_val.upper()}")
-                                        can.drawString(400, 710, f"{formatted_date}")
-                                        can.drawCentredString(40, 490, f"{pkgs_count}")
-                                        can.drawString(100, 490, f"{desc_val.upper()}")
-                                        y_pos_p2 = 478
-                                        for line in textwrap.wrap(comp_val.upper(), width=60): 
-                                            can.drawString(100, y_pos_p2, line)
-                                            y_pos_p2 -= 12
-                                        can.drawCentredString(515, 490, f"{gw_val}")
-                                        
-                                        # P3
-                                        can.showPage()
-                                        can.setFont("Helvetica", 8)
-                                        can.drawCentredString(92, 510, f"{pkgs_display.upper()}")
-                                        can.drawString(195, 510, f"{desc_val.upper()}")
-                                        y_pos_p3 = 498
-                                        for line in textwrap.wrap(comp_val.upper(), width=50): 
-                                            can.drawString(195, y_pos_p3, line)
-                                            y_pos_p3 -= 12
-                                        can.drawCentredString(490, 510, f"{inv_no_val.upper()}")
-                                        can.drawCentredString(490, 498, f"{formatted_date}")
-                                        
-                                        # P4
-                                        can.showPage()
-                                        can.setFont("Helvetica", 9)
-                                        can.drawString(285, 770, f"{cci_date}")
-                                        can.drawString(285, 740, f"{inv_no_val.upper()}")
-                                        can.drawString(285, 728, f"{order_no}")
-                                        can.drawCentredString(40, 490, f"{pkgs_count}")
-                                        can.drawString(60, 490, f"{desc_val.upper()}")
-                                        
-                                        y_pos_p4 = 478
-                                        max_len = 45
-                                        comp_str = comp_val.upper()
-                                        if len(comp_str) > max_len:
-                                            split_idx = comp_str.rfind(' ', 0, max_len)
-                                            if split_idx == -1: split_idx = max_len
-                                            can.drawString(60, y_pos_p4, comp_str[:split_idx])
-                                            y_pos_p4 -= 12
-                                            can.drawString(60, y_pos_p4, comp_str[split_idx:].strip())
-                                        else: 
-                                            can.drawString(60, y_pos_p4, comp_str)
-                                            
-                                        can.drawString(60, y_pos_p4 - 17, f"HS Code: {hs_val_cci}")
-                                        can.drawCentredString(427, 490, f"{qty_display or '000'}")
-                                        can.drawCentredString(492, 490, f"{unit_price_cci or '00.00'}")
-                                        if total_amt_cci: 
-                                            can.drawCentredString(555, 490, f"{total_amt_cci}")
-                                            
-                                        can.drawCentredString(427, 325, f"{nw_val_cci.replace('KG', '').replace('kg', '').strip()}")
-                                        can.drawCentredString(488, 325, f"{gw_val.replace('KG', '').replace('kg', '').strip()}")
-                                        can.drawCentredString(555, 325, f"{total_amt_cci}")
-                                        can.drawString(130, 325, f"{inv_no_val.upper()}")
-                                        
-                                        can.save()
-                                        packet.seek(0)
-                                        
-                                        template_pdf = PdfReader(io.BytesIO(ca_template_bytes))
-                                        new_pdf = PdfReader(packet)
-                                        output_writer = PdfWriter()
-                                        
-                                        for idx in range(len(template_pdf.pages)):
-                                            t_page = template_pdf.pages[idx]
-                                            if idx < len(new_pdf.pages): 
-                                                t_page.merge_page(new_pdf.pages[idx])
-                                            output_writer.add_page(t_page)
-                                            
-                                        final_pdf_bytes = io.BytesIO()
-                                        output_writer.write(final_pdf_bytes)
-                                        final_pdf_bytes.seek(0)
-                                        
-                                        # 💡 Compression for CA, DR Forms
-                                        final_data = final_pdf_bytes.read()
-                                        if do_compress:
-                                            final_data = compress_pdf_bytes(final_data)
-                                        
-                                        base_name = f_obj.name.replace(".pdf", "").replace(".PDF", "")
-                                        zf.writestr(f"{base_name} SO-TR-CO-CCI.pdf", final_data)
-                                        success_count += 1
-                                        
-                                    except Exception as e:
+                                        data = extract_invoice_data_for_dec(f_obj.read())
+                                        generated_pdf = generate_declaration_pdf(template_file, data)
+                                        if generated_pdf:
+                                            if do_compress:
+                                                generated_pdf = compress_pdf_bytes(generated_pdf)
+                                            zf.writestr(f"{os.path.splitext(f_obj.name)[0]}_NWPM.pdf", generated_pdf)
+                                            success_count += 1
+                                    except Exception as e: 
                                         st.error(f"Error processing {f_obj.name}: {e}")
-                                
+                                        
                             if success_count > 0:
-                                st.success(f"✅ Successfully generated {success_count} CA Full Forms!")
-                                add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x CA Forms")
-                                st.download_button("📥 Download CA Forms (ZIP)", zip_buffer.getvalue(), "CA_Forms.zip", "application/zip", width="stretch")
+                                st.success(f"✅ Successfully generated {success_count} Declaration Forms!")
+                                add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} NWPM(CN)")
+                                st.download_button("📥 Download Generated Forms (ZIP)", zip_buffer.getvalue(), "Exporter_Declarations_NWPM(CN).zip", "application/zip", use_container_width=True)
                                 
-                        except Exception as e: 
-                            st.error(f"❌ Error: {e}")
-                            
-            if c_ca2.button("🗑️ Clear Files", key="clr_ca_forms", width="stretch"): 
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clr_ex_dec"): 
                 clear_files()
                 st.rerun()
 
-    # [3] DMAM (JP)
-    elif selected_form == "DMAM (JP)":
-        st.markdown("#### 📄 Declaration of Main and Auxiliary Material")
-        st.info("Upload JP, OJ Invoice PDFs to extract the forms.")
-        dmam_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"jp_{st.session_state.form_up_key}")
-        
-        c1, c2 = st.columns(2)
-        if c1.button("⚡ Generate Forms", width="stretch", type="primary", key="btn_generate_dmam"):
-            if not dmam_files: 
-                st.error("❌ Please upload Invoice PDF files first.")
+        # [2] Statement of Origin (CA,DR)
+        elif selected_form == "Statement of Origin (CA,DR)":
+            st.markdown("#### 📝 Statement of Origin, Transport Document, Certificate of Origin, Canada Customs Invoice")
+            st.caption("ℹ️ Upload CA,DR Invoice PDFs to extract the Forms.")
+            
+            template_file = os.path.join(TEMPLATE_DIR, "CA Template.pdf")
+            if not os.path.exists(template_file):
+                st.error(f"❌ Error: '{template_file}' template ကို `assets/templates/` ထဲတွင် ရှာမတွေ့ပါ။")
             else:
-                with st.spinner("Generating DMAM (JP) Forms..."):
-                    template_file = os.path.join(TEMPLATE_DIR, "DMAM_Template.pdf")
-                    if not os.path.exists(template_file): 
-                        st.error(f"❌ Master template file `{template_file}` not found!")
+                with open(template_file, "rb") as f: 
+                    ca_template_bytes = f.read()
+                    
+                ca_inv_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"ca_inv_{st.session_state.form_up_key}")
+                
+                c_ca1, c_ca2, _ = st.columns([2, 1, 3])
+                if c_ca1.button("⚡ Generate Forms", key="btn_gen_ca", use_container_width=True, type="primary"):
+                    if not ca_inv_files: 
+                        st.error("⚠️ ကျေးဇူးပြု၍ Invoice PDF ဖိုင်များကို အရင် Upload တင်ပေးပါ။")
                     else:
-                        extracted_files = extract_files(dmam_files)
-                        zip_buffer = io.BytesIO()
-                        success_count = 0
-                        try:
-                            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                                for f_obj in extracted_files:
-                                    try:
-                                        f_obj.seek(0)
-                                        order_no, composition = extract_invoice_data_for_dmam(f_obj.read())
-                                        gen_pdf = generate_dmam_pdf(template_file, order_no, composition)
-                                        if gen_pdf:
+                        with st.spinner("Processing All Pages of Statement & Certificate Forms... (Compression may take a while)"):
+                            try:
+                                extracted_ca_files = extract_files(ca_inv_files)
+                                zip_buffer = io.BytesIO()
+                                success_count = 0
+                                
+                                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for f_obj in extracted_ca_files:
+                                        try:
+                                            f_obj.seek(0)
+                                            doc = fitz.open(stream=f_obj.read(), filetype="pdf")
+                                            full_text = "".join(page.get_text("text") for page in doc)
+                                            clean_text = full_text.replace('\n', ' ')
+                                            
+                                            inv_num_m = re.search(r"Number\s*:\s*([A-Z0-9\-]+)", clean_text, re.IGNORECASE) or re.search(r"Number:\s*(MYHM\d+)", clean_text, re.IGNORECASE)
+                                            inv_date_m = re.search(r"Date\s*:\s*(\d{4}-\d{2}-\d{2})", clean_text, re.IGNORECASE) or re.search(r"Date:\s*(\d{4}-\d{2}-\d{2})", clean_text, re.IGNORECASE)
+                                            order_m = re.search(r"H&M Order No\s*:\s*([\d\-]+)", clean_text, re.IGNORECASE) or re.search(r"(\d{6}-\d{4})", clean_text)
+                                            
+                                            inv_no_val = inv_num_m.group(1).strip() if inv_num_m else "N/A"
+                                            inv_date_val = inv_date_m.group(1).strip() if inv_date_m else "N/A"
+                                            inv_no_date = f"{inv_no_val} ({inv_date_val})"
+                                            order_no = order_m.group(1).strip() if order_m else "N/A"
+                                            
+                                            desc_val = "KNITTED WEAR"
+                                            comp_val = "100% COTTON"
+                                            block_match = re.search(r"Description of Goods(.*?)(?:HS Code|Container No|Total)", clean_text, re.IGNORECASE | re.DOTALL)
+                                            
+                                            if block_match:
+                                                desc_block = block_match.group(1)
+                                                desc_match = re.search(r"(Cardigan|Polo shirt|Jumper|Shirt|Sweater|T-shirt|Trousers|Shorts)\s+[A-Za-z\s]+Knitted", desc_block, re.IGNORECASE)
+                                                if desc_match: 
+                                                    desc_val = desc_match.group(0).strip()
+                                                    
+                                                clean_desc_block = re.sub(r"\s+", " ", desc_block).strip()
+                                                raw_matches = re.findall(r"(\d+\s*%\s*[A-Z\(\)\-]+)", clean_desc_block, re.IGNORECASE)
+                                                comp_parts = []
+                                                for match in raw_matches:
+                                                    clean_part = re.sub(r"(Cardigan|Polo shirt|Jumper|Shirt|Sweater|T-shirt|Trousers|Shorts|Knitted)", "", match.strip(), flags=re.IGNORECASE).strip()
+                                                    if clean_part and clean_part != "%": 
+                                                        comp_parts.append(clean_part)
+                                                if comp_parts: 
+                                                    comp_val = re.sub(r"\s+", " ", " ".join(comp_parts)).strip()
+
+                                            gw_match = re.search(r"Gross Weight:\s*([\d\.\s]+(?:KG|kg)?)", clean_text, re.IGNORECASE)
+                                            gw_val = gw_match.group(1).strip().upper() if gw_match else "N/A"
+                                            pkgs_match = re.search(r"(\d+)\s*Cartons", clean_text, re.IGNORECASE)
+                                            pkgs_count = pkgs_match.group(1).strip() if pkgs_match else "N/A"
+                                            pkgs_display = f"{pkgs_count} CTNS" if pkgs_count != "N/A" else "N/A"
+                                            
+                                            try: 
+                                                formatted_date = datetime.strptime(inv_date_val, "%Y-%m-%d").strftime("%d/%m/%Y")
+                                            except: 
+                                                formatted_date = inv_date_val
+
+                                            nw_match_cci = re.search(r"Net Weight:\s*([\d\.\s]+(?:KG|kg)?)", clean_text, re.IGNORECASE)
+                                            nw_val_cci = nw_match_cci.group(1).strip().upper() if nw_match_cci else ""
+                                            hs_match_cci = re.search(r"HS Code:\s*([\d]+)", clean_text, re.IGNORECASE)
+                                            hs_val_cci = hs_match_cci.group(1).strip() if hs_match_cci else ""
+
+                                            qty_val_cci, unit_price_cci, total_amt_cci = "", "", ""
+                                            raw_ints, raw_decs = [], []
+                                            for word in clean_text.split():
+                                                word = word.strip('()[]:,;$')
+                                                if re.match(r"^[1-9][0-9,]*$", word): 
+                                                    raw_ints.append(word.replace(',', ''))
+                                                elif re.match(r"^[0-9,]+\.[0-9]{2}$", word): 
+                                                    raw_decs.append(word.replace(',', ''))
+                                                    
+                                            all_ints = sorted(list(set([int(x) for x in raw_ints])), reverse=True)
+                                            all_decs = list(set([float(x) for x in raw_decs]))
+                                            
+                                            tot_m = re.search(r"(?:Total after Discount|Total|Amount Chargeable)[\sA-Za-z\:]*?([0-9,]+\.[0-9]{2})", clean_text, re.IGNORECASE)
+                                            explicit_t_val = float(tot_m.group(1).replace(',', '')) if tot_m else None
+
+                                            found_math = False
+                                            if explicit_t_val and explicit_t_val in all_decs:
+                                                for q_val in all_ints:
+                                                    for p_val in all_decs:
+                                                        if q_val > 0 and p_val > 0 and abs((q_val * p_val) - explicit_t_val) <= 0.1:
+                                                            qty_val_cci, unit_price_cci, total_amt_cci = str(q_val), f"{p_val:.2f}", f"{explicit_t_val:.2f}"
+                                                            found_math = True
+                                                            break
+                                                    if found_math: break
+                                                    
+                                            if not found_math:
+                                                for q_val in all_ints:
+                                                    if q_val < 2: continue
+                                                    for p_val in all_decs:
+                                                        for t_val in all_decs:
+                                                            if t_val > p_val and p_val > 0 and abs((q_val * p_val) - t_val) <= 0.1:
+                                                                qty_val_cci, unit_price_cci, total_amt_cci = str(q_val), f"{p_val:.2f}", f"{t_val:.2f}"
+                                                                found_math = True
+                                                                break
+                                                        if found_math: break
+                                                    if found_math: break
+                                                    
+                                            if not found_math:
+                                                qty_match_cci = re.search(r"(?:Quantity|Qty|Pieces|Pcs)[^a-zA-Z0-9]*([0-9,]+)", clean_text, re.IGNORECASE) or re.search(r"([0-9,]+)[^a-zA-Z0-9]*(?:Pieces|Pcs)", clean_text, re.IGNORECASE)
+                                                qty_val_cci = qty_match_cci.group(1).strip() if qty_match_cci else ""
+                                                prices_cci = re.findall(r"(?:USD|EUR|GBP|\$|CAD)?\s*([0-9,]+\.[0-9]{2})", clean_text, re.IGNORECASE)
+                                                if len(prices_cci) >= 2: 
+                                                    unit_price_cci, total_amt_cci = prices_cci[0], prices_cci[-1]
+                                                elif len(prices_cci) == 1: 
+                                                    unit_price_cci, total_amt_cci = prices_cci[0], prices_cci[0]
+
+                                            qty_display = qty_val_cci
+                                            try: 
+                                                cci_date = datetime.strptime(inv_date_val, "%Y-%m-%d").strftime("%m/%d/%y")
+                                            except: 
+                                                cci_date = inv_date_val
+
+                                            # Drawing
+                                            packet = io.BytesIO()
+                                            can = canvas.Canvas(packet, pagesize=letter)
+                                            
+                                            can.setFont("Helvetica-Bold", 12)
+                                            can.drawCentredString(306, 610, "EXPORTER'S STATEMENT OF ORIGIN")
+                                            can.setFont("Helvetica", 10)
+                                            can.drawString(60, 580, "I CERTIFY THAT THE GOODS DESCRIBED IN THIS INVOICE OR IN THE ATTACHED INVOICE NO.")
+                                            can.drawString(60, 565, "REPRODUCED IN THE BENEFICIARY COUNTRY OF ORIGIN AND THAT AT LEAST")
+                                            can.drawString(80, 520, "INVOICE NO & DATE")
+                                            can.drawString(205, 520, f": {inv_no_date.upper()}")
+                                            can.drawString(80, 495, "DESCRIPTION")
+                                            can.drawString(205, 495, f": {desc_val.upper()}")
+                                            can.drawString(80, 470, "COMPOSITION")
+                                            can.drawString(205, 470, f": {comp_val.upper()}")
+                                            can.drawString(80, 445, "ORDER NO")
+                                            can.drawString(205, 445, f": {order_no.upper()}")
+                                            can.drawString(80, 410, "NAME AND TITLE")
+                                            can.drawString(205, 410, ": JIANGSU CENTURY LIAOYUAN KNITTED WEAR CO., LTD")
+                                            can.drawString(80, 385, "CORPORATION")
+                                            can.drawString(205, 385, ": TENG HUI (MYANMAR) KNITTING COMPANY LIMITED")
+                                            can.drawString(80, 360, "TELEPHONE NO")
+                                            can.drawString(205, 360, ": 09420035004")
+                                            
+                                            # P2
+                                            can.showPage()
+                                            can.setFont("Helvetica", 9)
+                                            can.drawString(400, 735, f"{inv_no_val.upper()}")
+                                            can.drawString(400, 710, f"{formatted_date}")
+                                            can.drawCentredString(40, 490, f"{pkgs_count}")
+                                            can.drawString(100, 490, f"{desc_val.upper()}")
+                                            y_pos_p2 = 478
+                                            for line in textwrap.wrap(comp_val.upper(), width=60): 
+                                                can.drawString(100, y_pos_p2, line)
+                                                y_pos_p2 -= 12
+                                            can.drawCentredString(515, 490, f"{gw_val}")
+                                            
+                                            # P3
+                                            can.showPage()
+                                            can.setFont("Helvetica", 8)
+                                            can.drawCentredString(92, 510, f"{pkgs_display.upper()}")
+                                            can.drawString(195, 510, f"{desc_val.upper()}")
+                                            y_pos_p3 = 498
+                                            for line in textwrap.wrap(comp_val.upper(), width=50): 
+                                                can.drawString(195, y_pos_p3, line)
+                                                y_pos_p3 -= 12
+                                            can.drawCentredString(490, 510, f"{inv_no_val.upper()}")
+                                            can.drawCentredString(490, 498, f"{formatted_date}")
+                                            
+                                            # P4
+                                            can.showPage()
+                                            can.setFont("Helvetica", 9)
+                                            can.drawString(285, 770, f"{cci_date}")
+                                            can.drawString(285, 740, f"{inv_no_val.upper()}")
+                                            can.drawString(285, 728, f"{order_no}")
+                                            can.drawCentredString(40, 490, f"{pkgs_count}")
+                                            can.drawString(60, 490, f"{desc_val.upper()}")
+                                            
+                                            y_pos_p4 = 478
+                                            max_len = 45
+                                            comp_str = comp_val.upper()
+                                            if len(comp_str) > max_len:
+                                                split_idx = comp_str.rfind(' ', 0, max_len)
+                                                if split_idx == -1: split_idx = max_len
+                                                can.drawString(60, y_pos_p4, comp_str[:split_idx])
+                                                y_pos_p4 -= 12
+                                                can.drawString(60, y_pos_p4, comp_str[split_idx:].strip())
+                                            else: 
+                                                can.drawString(60, y_pos_p4, comp_str)
+                                                
+                                            can.drawString(60, y_pos_p4 - 17, f"HS Code: {hs_val_cci}")
+                                            can.drawCentredString(427, 490, f"{qty_display or '000'}")
+                                            can.drawCentredString(492, 490, f"{unit_price_cci or '00.00'}")
+                                            if total_amt_cci: 
+                                                can.drawCentredString(555, 490, f"{total_amt_cci}")
+                                                
+                                            can.drawCentredString(427, 325, f"{nw_val_cci.replace('KG', '').replace('kg', '').strip()}")
+                                            can.drawCentredString(488, 325, f"{gw_val.replace('KG', '').replace('kg', '').strip()}")
+                                            can.drawCentredString(555, 325, f"{total_amt_cci}")
+                                            can.drawString(130, 325, f"{inv_no_val.upper()}")
+                                            
+                                            can.save()
+                                            packet.seek(0)
+                                            
+                                            template_pdf = PdfReader(io.BytesIO(ca_template_bytes))
+                                            new_pdf = PdfReader(packet)
+                                            output_writer = PdfWriter()
+                                            
+                                            for idx in range(len(template_pdf.pages)):
+                                                t_page = template_pdf.pages[idx]
+                                                if idx < len(new_pdf.pages): 
+                                                    t_page.merge_page(new_pdf.pages[idx])
+                                                output_writer.add_page(t_page)
+                                                
+                                            final_pdf_bytes = io.BytesIO()
+                                            output_writer.write(final_pdf_bytes)
+                                            final_pdf_bytes.seek(0)
+                                            
+                                            final_data = final_pdf_bytes.read()
                                             if do_compress:
-                                                gen_pdf = compress_pdf_bytes(gen_pdf)
-                                            base_name = os.path.splitext(f_obj.name)[0]
-                                            if base_name.upper().endswith("_PL"): 
-                                                base_name = base_name[:-3]
-                                            zf.writestr(f"{base_name}_DMAM.pdf", gen_pdf)
+                                                final_data = compress_pdf_bytes(final_data)
+                                            
+                                            base_name = f_obj.name.replace(".pdf", "").replace(".PDF", "")
+                                            zf.writestr(f"{base_name} SO-TR-CO-CCI.pdf", final_data)
                                             success_count += 1
-                                    except: 
-                                        pass
-                                        
-                            if success_count > 0:
-                                st.success(f"🎉 Successfully generated {success_count} Dec M&A Forms!")
-                                add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x DMAM (JP) Forms")
-                                st.download_button("📥 Download DMAM Forms (ZIP)", zip_buffer.getvalue(), "DMAM(JP)_Forms.zip", "application/zip", width="stretch")
+                                            
+                                        except Exception as e:
+                                            st.error(f"Error processing {f_obj.name}: {e}")
+                                    
+                                if success_count > 0:
+                                    st.success(f"✅ Successfully generated {success_count} CA Full Forms!")
+                                    add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x CA Forms")
+                                    st.download_button("📥 Download CA Forms (ZIP)", zip_buffer.getvalue(), "CA_Forms.zip", "application/zip", use_container_width=True)
+                                    
+                            except Exception as e: 
+                                st.error(f"❌ Error: {e}")
                                 
-                        except Exception as e: 
-                            st.error(f"Error processing files: {e}")
-                            
-        if c2.button("🗑️ Clear Files", width="stretch", key="clr_dmam_files"): 
-            clear_files()
-            st.rerun()
+                if c_ca2.button("🗑️ Clear Files", key="clr_ca_forms", use_container_width=True): 
+                    clear_files()
+                    st.rerun()
 
-    # [4] Org Criterion (IN)
-    elif selected_form == "Org Criterion (IN)":
-        st.markdown("#### 📄 Org Criterion (IN OI)")
-        st.info("Upload 'OC INOI Lists.xlsx' file to generate the Forms.")
-        oc_excel_file = st.file_uploader("Upload Excel or CSV File", type=["xlsx", "xls", "csv"], key=f"in_{st.session_state.form_up_key}")
-        
-        c1, c2 = st.columns(2)
-        generate_clicked = c1.button("⚡ Generate Forms", width="stretch", type="primary", key="btn_generate_oc")
-        
-        if c2.button("🗑️ Clear Files", width="stretch", key="clr_oc_files"): 
-            clear_files()
-            st.rerun()
-
-        if generate_clicked:
-            if not oc_excel_file: 
-                st.error("❌ Please upload the Excel/CSV file first.")
-            else:
-                with st.spinner("Generating Org Criterion Forms..."):
-                    template_file = os.path.join(TEMPLATE_DIR, "Originating Criterion (IN OI).pdf")
-                    if not os.path.exists(template_file): 
-                        st.error(f"❌ Master template file `{template_file}` not found!")
-                    else:
-                        try:
-                            with open(template_file, "rb") as f: 
-                                template_bytes = f.read()
-                                
-                            try: 
-                                df = pd.read_excel(oc_excel_file)
-                            except: 
-                                oc_excel_file.seek(0)
-                                df = pd.read_csv(oc_excel_file)
-                            
+        # [3] DMAM (JP)
+        elif selected_form == "DMAM (JP)":
+            st.markdown("#### 📄 Declaration of Main and Auxiliary Material")
+            st.caption("ℹ️ Upload JP, OJ Invoice PDFs to extract the forms.")
+            dmam_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"jp_{st.session_state.form_up_key}")
+            
+            c1, c2, _ = st.columns([2, 1, 3])
+            if c1.button("⚡ Generate Forms", use_container_width=True, type="primary", key="btn_generate_dmam"):
+                if not dmam_files: 
+                    st.error("❌ Please upload Invoice PDF files first.")
+                else:
+                    with st.spinner("Generating DMAM (JP) Forms..."):
+                        template_file = os.path.join(TEMPLATE_DIR, "DMAM_Template.pdf")
+                        if not os.path.exists(template_file): 
+                            st.error(f"❌ Master template file `{template_file}` not found!")
+                        else:
+                            extracted_files = extract_files(dmam_files)
                             zip_buffer = io.BytesIO()
                             success_count = 0
-                            
-                            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                                for index, row in df.iterrows():
-                                    po_no = str(row.get('PO NO', '')).strip().split('.')[0]
-                                    depts = str(row.get('Depts', '')).strip().split('.')[0]
-                                    sku = str(row.get('SKU', '')).strip()
-                                    wh_code = str(row.get('WH CODE', '')).strip()
+                            try:
+                                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for f_obj in extracted_files:
+                                        try:
+                                            f_obj.seek(0)
+                                            order_no, composition = extract_invoice_data_for_dmam(f_obj.read())
+                                            gen_pdf = generate_dmam_pdf(template_file, order_no, composition)
+                                            if gen_pdf:
+                                                if do_compress:
+                                                    gen_pdf = compress_pdf_bytes(gen_pdf)
+                                                base_name = os.path.splitext(f_obj.name)[0]
+                                                if base_name.upper().endswith("_PL"): 
+                                                    base_name = base_name[:-3]
+                                                zf.writestr(f"{base_name}_DMAM.pdf", gen_pdf)
+                                                success_count += 1
+                                        except: 
+                                            pass
+                                            
+                                if success_count > 0:
+                                    st.success(f"🎉 Successfully generated {success_count} Dec M&A Forms!")
+                                    add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x DMAM (JP) Forms")
+                                    st.download_button("📥 Download DMAM Forms (ZIP)", zip_buffer.getvalue(), "DMAM(JP)_Forms.zip", "application/zip", use_container_width=True)
                                     
-                                    if not po_no or po_no.lower() == 'nan': 
-                                        continue
-                                    
-                                    order_no = f"{po_no}-{depts}" if depts and depts.lower() != 'nan' else po_no
-                                    gen_pdf = generate_org_criterion_pdf(template_bytes, order_no)
-                                    
-                                    if gen_pdf:
-                                        if do_compress:
-                                            gen_pdf = compress_pdf_bytes(gen_pdf)
-                                        zf.writestr(f"{po_no} {sku}-{wh_code}.pdf", gen_pdf)
-                                        success_count += 1
-                                        
-                            if success_count > 0:
-                                st.success(f"🎉 Successfully generated {success_count} Org Criterion Forms!")
-                                add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x Org Criterion Forms")
-                                st.download_button("📥 Download Org Criterion Forms (ZIP)", zip_buffer.getvalue(), "Org_Criterion_Forms(IN).zip", "application/zip", width="stretch")
+                            except Exception as e: 
+                                st.error(f"Error processing files: {e}")
                                 
-                        except Exception as e: 
-                            st.error(f"Error processing files: {e}")
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clr_dmam_files"): 
+                clear_files()
+                st.rerun()
 
-    # [5] Cover Sheet
-    elif selected_form == "Cover Sheet":
-        st.markdown("### 📄 Cover Sheet")        
-        st.info("Upload CV Sheet.xlsx to generate the Forms (PA,GB,OG,IX,OD,ME,IDW224)")
-        uploaded_excel = st.file_uploader("Upload Excel List", type=["xlsx", "xls", "csv"], key=f"cover_{st.session_state.form_up_key}")
-        
-        c1, c2 = st.columns(2)
-        generate_clicked = c1.button("⚡ Generate Cover Sheet", width="stretch", type="primary", key="btn_gen_cover")
-        
-        if c2.button("🗑️ Clear Files", width="stretch", key="clear_cover_sheet"): 
-            clear_files()
-            st.rerun()
+        # [4] Org Criterion (IN)
+        elif selected_form == "Org Criterion (IN)":
+            st.markdown("#### 📄 Org Criterion (IN OI)")
+            st.caption("ℹ️ Upload 'OC INOI Lists.xlsx' file to generate the Forms.")
+            oc_excel_file = st.file_uploader("Upload Excel or CSV File", type=["xlsx", "xls", "csv"], key=f"in_{st.session_state.form_up_key}")
+            
+            c1, c2, _ = st.columns([2, 1, 3])
+            generate_clicked = c1.button("⚡ Generate Forms", use_container_width=True, type="primary", key="btn_generate_oc")
+            
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clr_oc_files"): 
+                clear_files()
+                st.rerun()
 
-        if generate_clicked:
-            if not uploaded_excel: 
-                st.error("❌ Please upload the Excel/CSV file first.")
-            else:
-                with st.spinner("Generating Cover Sheets..."):
-                    template_path = os.path.join(TEMPLATE_DIR, "Cover_Sheet_Template.pdf")
-                    if not os.path.exists(template_path): 
-                        st.error(f"❌ Master template file `{template_path}` not found!")
-                    else:
-                        zip_file_buffer, total_count = generate_cover_sheets(uploaded_excel, template_path, do_compress)
-                        if zip_file_buffer and total_count > 0:
-                            st.success(f"✅ {total_count} Cover Sheets generated successfully!")
-                            add_log(st.session_state.current_user, f"Extract Forms: Generated {total_count} x Cover Sheets")
-                            st.download_button("📥 Download All Cover Sheets (ZIP)", zip_file_buffer, "Generated_Cover_Sheets.zip", "application/zip", width="stretch")
-
-    # [6] Certificate of Origin (CL)
-    elif selected_form == "Certificate of Origin (CL)":
-        st.markdown("#### 📄 Certificado De Origen (Chile)")
-        st.info("Upload CL Invoice PDFs to automatically generate Certificate of Origin Forms.")
-        cl_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"cl_{st.session_state.form_up_key}")
-        
-        c1, c2 = st.columns(2)
-        if c1.button("⚡ Generate Forms", width="stretch", type="primary", key="btn_generate_cl"):
-            if not cl_files: 
-                st.error("❌ Please upload Invoice PDF files first.")
-            else:
-                with st.spinner("Generating Certificado De Origen (CL) Forms..."):
-                    template_file = os.path.join(TEMPLATE_DIR, "CERTIFICADO DE ORIGEN (CL).pdf") 
-                    if not os.path.exists(template_file): 
-                        st.error(f"❌ Master template file `{template_file}` not found!")
-                    else:
-                        extracted_files = extract_files(cl_files)
-                        zip_buffer = io.BytesIO()
-                        success_count = 0
-                        try:
-                            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                                for f_obj in extracted_files:
-                                    try:
-                                        f_obj.seek(0)
-                                        extracted_data = extract_data_for_cl(f_obj.read())
-                                        gen_pdf = generate_cl_pdf(template_file, extracted_data)
+            if generate_clicked:
+                if not oc_excel_file: 
+                    st.error("❌ Please upload the Excel/CSV file first.")
+                else:
+                    with st.spinner("Generating Org Criterion Forms..."):
+                        template_file = os.path.join(TEMPLATE_DIR, "Originating Criterion (IN OI).pdf")
+                        if not os.path.exists(template_file): 
+                            st.error(f"❌ Master template file `{template_file}` not found!")
+                        else:
+                            try:
+                                with open(template_file, "rb") as f: 
+                                    template_bytes = f.read()
+                                    
+                                try: 
+                                    df = pd.read_excel(oc_excel_file)
+                                except: 
+                                    oc_excel_file.seek(0)
+                                    df = pd.read_csv(oc_excel_file)
+                                
+                                zip_buffer = io.BytesIO()
+                                success_count = 0
+                                
+                                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for index, row in df.iterrows():
+                                        po_no = str(row.get('PO NO', '')).strip().split('.')[0]
+                                        depts = str(row.get('Depts', '')).strip().split('.')[0]
+                                        sku = str(row.get('SKU', '')).strip()
+                                        wh_code = str(row.get('WH CODE', '')).strip()
+                                        
+                                        if not po_no or po_no.lower() == 'nan': 
+                                            continue
+                                        
+                                        order_no = f"{po_no}-{depts}" if depts and depts.lower() != 'nan' else po_no
+                                        gen_pdf = generate_org_criterion_pdf(template_bytes, order_no)
+                                        
                                         if gen_pdf:
                                             if do_compress:
                                                 gen_pdf = compress_pdf_bytes(gen_pdf)
-                                            zf.writestr(f"{os.path.splitext(f_obj.name)[0]}_CO.pdf", gen_pdf)
+                                            zf.writestr(f"{po_no} {sku}-{wh_code}.pdf", gen_pdf)
                                             success_count += 1
-                                    except: 
-                                        pass
-                                        
-                            if success_count > 0:
-                                st.success(f"🎉 Successfully generated {success_count} Certificate of Origin (CL) Forms!")
-                                add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x Certificado De Origen (CL)")
-                                st.download_button("📥 Download Generated CL Forms (ZIP)", zip_buffer.getvalue(), "Certificate_of_Origin_CL_Forms.zip", "application/zip", width="stretch")
-                                
-                        except Exception as e: 
-                            st.error(f"Error processing files: {e}")
-                            
-        if c2.button("🗑️ Clear Files", width="stretch", key="clr_cl_files"): 
-            clear_files()
-            st.rerun()
+                                            
+                                if success_count > 0:
+                                    st.success(f"🎉 Successfully generated {success_count} Org Criterion Forms!")
+                                    add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x Org Criterion Forms")
+                                    st.download_button("📥 Download Org Criterion Forms (ZIP)", zip_buffer.getvalue(), "Org_Criterion_Forms(IN).zip", "application/zip", use_container_width=True)
+                                    
+                            except Exception as e: 
+                                st.error(f"Error processing files: {e}")
 
-    
+        # [5] Cover Sheet
+        elif selected_form == "Cover Sheet":
+            st.markdown("#### 📄 Cover Sheet")        
+            st.caption("ℹ️ Upload CV Sheet.xlsx to generate the Forms (PA,GB,OG,IX,OD,ME,IDW224)")
+            uploaded_excel = st.file_uploader("Upload Excel List", type=["xlsx", "xls", "csv"], key=f"cover_{st.session_state.form_up_key}")
+            
+            c1, c2, _ = st.columns([2, 1, 3])
+            generate_clicked = c1.button("⚡ Generate Cover Sheet", use_container_width=True, type="primary", key="btn_gen_cover")
+            
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clear_cover_sheet"): 
+                clear_files()
+                st.rerun()
+
+            if generate_clicked:
+                if not uploaded_excel: 
+                    st.error("❌ Please upload the Excel/CSV file first.")
+                else:
+                    with st.spinner("Generating Cover Sheets..."):
+                        template_path = os.path.join(TEMPLATE_DIR, "Cover_Sheet_Template.pdf")
+                        if not os.path.exists(template_path): 
+                            st.error(f"❌ Master template file `{template_path}` not found!")
+                        else:
+                            zip_file_buffer, total_count = generate_cover_sheets(uploaded_excel, template_path, do_compress)
+                            if zip_file_buffer and total_count > 0:
+                                st.success(f"✅ {total_count} Cover Sheets generated successfully!")
+                                add_log(st.session_state.current_user, f"Extract Forms: Generated {total_count} x Cover Sheets")
+                                st.download_button("📥 Download All Cover Sheets (ZIP)", zip_file_buffer, "Generated_Cover_Sheets.zip", "application/zip", use_container_width=True)
+
+        # [6] Certificate of Origin (CL)
+        elif selected_form == "Certificate of Origin (CL)":
+            st.markdown("#### 📄 Certificado De Origen (Chile)")
+            st.caption("ℹ️ Upload CL Invoice PDFs to automatically generate Certificate of Origin Forms.")
+            cl_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"cl_{st.session_state.form_up_key}")
+            
+            c1, c2, _ = st.columns([2, 1, 3])
+            if c1.button("⚡ Generate Forms", use_container_width=True, type="primary", key="btn_generate_cl"):
+                if not cl_files: 
+                    st.error("❌ Please upload Invoice PDF files first.")
+                else:
+                    with st.spinner("Generating Certificado De Origen (CL) Forms..."):
+                        template_file = os.path.join(TEMPLATE_DIR, "CERTIFICADO DE ORIGEN (CL).pdf") 
+                        if not os.path.exists(template_file): 
+                            st.error(f"❌ Master template file `{template_file}` not found!")
+                        else:
+                            extracted_files = extract_files(cl_files)
+                            zip_buffer = io.BytesIO()
+                            success_count = 0
+                            try:
+                                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for f_obj in extracted_files:
+                                        try:
+                                            f_obj.seek(0)
+                                            extracted_data = extract_data_for_cl(f_obj.read())
+                                            gen_pdf = generate_cl_pdf(template_file, extracted_data)
+                                            if gen_pdf:
+                                                if do_compress:
+                                                    gen_pdf = compress_pdf_bytes(gen_pdf)
+                                                zf.writestr(f"{os.path.splitext(f_obj.name)[0]}_CO.pdf", gen_pdf)
+                                                success_count += 1
+                                        except: 
+                                            pass
+                                            
+                                if success_count > 0:
+                                    st.success(f"🎉 Successfully generated {success_count} Certificate of Origin (CL) Forms!")
+                                    add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x Certificado De Origen (CL)")
+                                    st.download_button("📥 Download Generated CL Forms (ZIP)", zip_buffer.getvalue(), "Certificate_of_Origin_CL_Forms.zip", "application/zip", use_container_width=True)
+                                    
+                            except Exception as e: 
+                                st.error(f"Error processing files: {e}")
+                                
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clr_cl_files"): 
+                clear_files()
+                st.rerun()
