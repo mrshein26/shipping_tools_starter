@@ -1641,4 +1641,115 @@ def render_history_ui():
                     st.success(f"✅ Successfully extracted Export Summary!")
                     st.download_button("📥 Download Export Summary Excel", res["data"], res["name"], mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="btn_exp_sum_download", use_container_width=True)
                     
-                if c_exp_sum2.button("🗑️ Clear Files", key
+                if c_exp_sum2.button("🗑️ Clear Files", key="c_exp_sum_clear", use_container_width=True):
+                    st.session_state.export_summary_res = None
+                    clear_files(); st.rerun()
+
+            elif export_tool == "Extract Inv no":
+                st.markdown("##### 📝 Extract Inv no")
+                st.caption("ℹ️ Upload PDF or ZIP files to extract H&M invoice data cleanly into a Standard Excel format.")
+                
+                if "hm_ext_res" not in st.session_state: 
+                    st.session_state.hm_ext_res = None
+                if "up_key" not in st.session_state: 
+                    st.session_state.up_key = 0
+                    
+                uploaded_hm_files = st.file_uploader("Upload PDF or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"hm_uploader_{st.session_state.up_key}")
+                
+                c_hm1, c_hm2, _ = st.columns([2.2, 1.2, 2.6])
+                
+                if c_hm1.button("⚡ Extract Data", key="btn_hm_extract", use_container_width=True, type="primary"):
+                    if not uploaded_hm_files: 
+                        st.error("Please upload PDF or ZIP files.")
+                    else:
+                        with st.spinner("Extracting data..."):
+                            records = process_hm_files(uploaded_hm_files)
+                            
+                            if records:
+                                df = pd.DataFrame(records)
+                                df = df.rename(columns={
+                                    "Final Destination Name": "Country",
+                                    "Final Destination Code": "Code",
+                                    "Warehouse ID": "WID",
+                                    "Net Weight (KG)": "N.W (KG)",
+                                    "Gross Weight (KG)": "G.W (KG)"
+                                })
+                                
+                                output = io.BytesIO()
+                                with pd.ExcelWriter(output, engine='openpyxl') as writer:
+                                    df.to_excel(writer, index=False, sheet_name='HM_Extracted_Data')
+                                    format_hm_excel(writer, df)
+                                    
+                                try:
+                                    mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
+                                    send_discord_alert(st.session_state.current_user, f"📝 **Extract INV no:** Extracted {len(records)} records.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
+                                except: 
+                                    pass
+
+                                st.session_state.hm_ext_res = {"count": len(records), "data": output.getvalue(), "df": df}
+                            else:
+                                st.warning("No records found in the uploaded files.")
+                                
+                if st.session_state.hm_ext_res:
+                    res = st.session_state.hm_ext_res
+                    st.success(f"Successfully extracted {res['count']} records!")
+                    st.dataframe(res["df"], use_container_width=True)
+                    
+                    st.download_button(
+                        label="📥 Download Excel File",
+                        data=res["data"],
+                        file_name="HM_Invoice & Date.xlsx", 
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key="hm_download_btn",
+                        use_container_width=True
+                    )
+                    
+                if c_hm2.button("🗑️ Clear Files", key="c_hm_clear", use_container_width=True):
+                    st.session_state.hm_ext_res = None
+                    try:
+                        clear_files()
+                    except:
+                        pass
+                    st.rerun()
+
+    # ---------------------------------------------------------
+    # 👥 USER RECORDS TAB
+    # ---------------------------------------------------------
+    with tab_records:
+        with st.container(border=True):
+            st.markdown("##### 📊 User Activity & Usage History")
+            st.caption("ℹ️ ဝက်ဘ်ဆိုက်အတွင်း အသုံးပြုသူများ၏ လုပ်ဆောင်ချက် မှတ်တမ်းများ")
+
+            log_file = "activity_logs.csv"
+
+            if os.path.exists(log_file):
+                try:
+                    df = pd.read_csv(log_file)
+                    df = df.iloc[::-1]
+
+                    users_list = df['User'].dropna().unique().tolist() if 'User' in df.columns else []
+                    
+                    c_log1, c_log2, c_log3 = st.columns([2.5, 4.5, 1.5], vertical_alignment="bottom")
+                    with c_log1:
+                        selected_user = st.selectbox("👤 Filter by User", ["All Users"] + users_list)
+                    with c_log3:
+                        if st.button("🔄 Refresh", use_container_width=True):
+                            st.rerun()
+                    
+                    if selected_user != "All Users":
+                        df = df[df['User'] == selected_user]
+
+                    st.dataframe(df, use_container_width=True, hide_index=True)
+                    
+                    st.download_button(
+                        label="📥 Download Logs (CSV)",
+                        data=df.to_csv(index=False).encode('utf-8'),
+                        file_name=f"Activity_Logs_{datetime.now().strftime('%Y%m%d')}.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+                    
+                except Exception as e:
+                    st.error(f"မှတ်တမ်းများ ဖတ်ရှုရာတွင် အမှားအယွင်းရှိနေပါသည် - {e}")
+            else:
+                st.info("ယခုလောလောဆယ် မည်သည့် မှတ်တမ်းမျှ မရှိသေးပါ။")
