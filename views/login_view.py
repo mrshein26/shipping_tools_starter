@@ -72,6 +72,16 @@ def login_screen():
             line-height: 1.4;
         }
 
+        /* Form အတွင်း input များကြား သင့်တင့်သော ခြားနားချက် */
+        [data-testid="stForm"] [data-testid="stTextInput"] {
+            margin-bottom: 12px !important;
+        }
+
+        /* "Press Enter to submit form" hint ကို ဖျောက်ရန် */
+        [data-testid="InputInstructions"] {
+            display: none !important;
+        }
+
         /* Password အကွက်နှင့် Sign In ခလုတ်ကြား ကပ်နေတာကို ခွာရန် */
         [data-testid="stFormSubmitButton"] {
             margin-top: 25px !important;
@@ -110,9 +120,9 @@ def login_screen():
             unsafe_allow_html=True,
         )
 
-        with st.form(key="login_form"):
-            u_name = st.text_input("Username")
-            u_pass = st.text_input("Password", type="password")
+        with st.form(key="login_form", border=False):
+            u_name = st.text_input("Username", placeholder="Enter username")
+            u_pass = st.text_input("Password", type="password", placeholder="Enter password")
 
             submit_button = st.form_submit_button("Sign In", use_container_width=True)
 
