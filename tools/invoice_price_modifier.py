@@ -1,6 +1,7 @@
 import io
 import re
 import zipfile
+import pandas as pd
 import pypdf
 from pypdf.generic import DecodedStreamObject, NameObject
 import streamlit as st
@@ -130,11 +131,17 @@ def render_invoice_price_modifier():
         "ဆက်စပ်သော Amount များကို မူရင်းဖိုင်အမည်အတိုင်း ပြောင်းလဲထုတ်ယူနိုင်ပါသည်။"
     )
 
+    if "price_mod_up_key" not in st.session_state:
+        st.session_state.price_mod_up_key = 0
+
+    def clear_uploaded_files():
+        st.session_state.price_mod_up_key += 1
+
     uploaded_files = st.file_uploader(
         "Upload Invoice PDFs",
         type=["pdf"],
         accept_multiple_files=True,
-        key="price_mod_uploader",
+        key=f"price_mod_uploader_{st.session_state.price_mod_up_key}",
     )
 
     if not uploaded_files:
@@ -142,12 +149,13 @@ def render_invoice_price_modifier():
 
     # ဖိုင်အားလုံး၏ အချက်အလက်ကို ကြိုတင်ဖတ်ယူခြင်း
     file_infos = {}
-    compositions = set()
+    comp_counts = {}
     for f in uploaded_files:
         f_bytes = f.getvalue()
         info = extract_invoice_info(f_bytes)
         file_infos[f.name] = (f_bytes, info)
-        compositions.add(info["composition"])
+        comp = info["composition"]
+        comp_counts[comp] = comp_counts.get(comp, 0) + 1
 
     st.markdown("---")
     mode = st.radio(
@@ -165,21 +173,59 @@ def render_invoice_price_modifier():
             step=0.01,
             format="%.2f",
         )
-        for comp in compositions:
+        for comp in comp_counts:
             price_map[comp] = common_price
     else:
-        st.write("Composition အလိုက် ပြောင်းလဲမည့် USD Price သတ်မှတ်ပါ:")
-        for comp in sorted(compositions):
-            price_map[comp] = st.number_input(
-                f"Price for **{comp}**",
-                min_value=0.01,
-                value=2.50,
-                step=0.01,
-                format="%.2f",
-                key=f"price_{comp}",
-            )
+        st.write("Composition အလိုက် ပြောင်းလဲမည့် USD Price ကို ဇယားတွင် ရိုက်ထည့်ပါ:")
+        df_comp = pd.DataFrame(
+            [
+                {
+                    "Composition": comp,
+                    "File Count": comp_counts[comp],
+                    "New USD Price": 2.50,
+                }
+                for comp in sorted(comp_counts.keys())
+            ]
+        )
 
-    if st.button("⚡ Generate Updated PDFs", type="primary"):
+        edited_df = st.data_editor(
+            df_comp,
+            column_config={
+                "Composition": st.column_config.TextColumn("Composition", disabled=True),
+                "File Count": st.column_config.NumberColumn("Files", disabled=True, format="%d"),
+                "New USD Price": st.column_config.NumberColumn(
+                    "New USD Price",
+                    min_value=0.01,
+                    step=0.01,
+                    format="%.2f",
+                    required=True,
+                ),
+            },
+            hide_index=True,
+            use_container_width=True,
+            key=f"comp_price_editor_{st.session_state.price_mod_up_key}",
+        )
+
+        for _, row in edited_df.iterrows():
+            price_map[row["Composition"]] = float(row["New USD Price"])
+
+    # Generate နှင့် Clear ခလုတ်များကို တစ်တန်းတည်း ထားခြင်း
+    c1, c2, _ = st.columns([2, 1, 3])
+    generate_clicked = c1.button(
+        "⚡ Generate Updated PDFs",
+        type="primary",
+        use_container_width=True,
+        key="btn_gen_price_mod",
+    )
+    if c2.button(
+        "🗑️ Clear Files",
+        use_container_width=True,
+        key="btn_clr_price_mod",
+    ):
+        clear_uploaded_files()
+        st.rerun()
+
+    if generate_clicked:
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for fname, (f_bytes, info) in file_infos.items():
@@ -194,4 +240,5 @@ def render_invoice_price_modifier():
             data=zip_buffer.getvalue(),
             file_name="updated_invoices.zip",
             mime="application/zip",
+            use_container_width=True,
         )
