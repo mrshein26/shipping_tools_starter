@@ -17,7 +17,7 @@ def login_screen():
     logo_b64 = _load_logo_base64()
     logo_html = (
         f'<img src="data:image/png;base64,{logo_b64}" alt="Shipping Portal Logo" '
-        f'style="width:72px; height:72px; object-fit:contain; display:block; margin:0 auto 10px auto;" />'
+        f'style="width:96px; height:96px; object-fit:contain; display:block; margin:0 auto 10px auto;" />'
         if logo_b64
         else ""
     )
