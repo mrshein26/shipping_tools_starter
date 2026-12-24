@@ -8,7 +8,7 @@ from num2words import num2words
 
 
 def amount_to_invoice_text(amount: float) -> str:
-    """Amount ကို 'USD ONETHOUSAND...ANDFIFTY CENTS ONLY' ပုံစံသို့ ပြောင်းပေးသည်"""
+    """Amount ကို 'USD ... ONLY' ပုံစံသို့ ပြောင်းပေးသည်"""
     dollars = int(amount)
     cents = int(round((amount - dollars) * 100))
 
@@ -20,6 +20,9 @@ def amount_to_invoice_text(amount: float) -> str:
         .replace(",", "")
         .replace("AND", "")
     )
+    if cents == 0:
+        return f"USD {d_words} ONLY"
+
     c_words = (
         num2words(cents, lang="en")
         .upper()
@@ -27,33 +30,56 @@ def amount_to_invoice_text(amount: float) -> str:
         .replace(" ", "")
         .replace(",", "")
     )
-
     return f"USD {d_words}AND{c_words} CENTS ONLY"
+
+
+def _get_page_raw_data(page) -> str:
+    contents = page.get_contents()
+    if contents is None:
+        return ""
+    return contents.get_data().decode("latin1", errors="replace")
 
 
 def extract_invoice_info(pdf_bytes: bytes) -> dict:
     """PDF ထဲမှ Composition, Qty, Old Price, Old Amount နှင့် Amount Text ကို ဖတ်ယူသည်"""
     reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-    text = reader.pages[0].extract_text() or ""
+    page = reader.pages[0]
+    text = page.extract_text() or ""
 
-    # Composition ရှာဖွေခြင်း (ဥပမာ- 100% ACRYLIC)
+    # Composition ရှာဖွေခြင်း (ဥပမာ- 100% COTTON)
     comp_match = re.search(r"(\d+%\s*[A-Za-z]+)", text)
     composition = comp_match.group(1).strip().upper() if comp_match else "UNKNOWN"
 
-    # Quantity ရှာဖွေခြင်း
-    qty_match = re.search(r"Pieces\s*\n\s*(\d+)", text)
+    # Quantity ရှာဖွေခြင်း (Pieces 10 သို့မဟုတ် Pieces\n10)
+    qty_match = re.search(r"Pieces\s+(\d+)", text, re.IGNORECASE)
     qty = int(qty_match.group(1)) if qty_match else None
 
-    # Raw stream ထဲမှ မူရင်းဂဏန်းနှင့် စာသားများကို ရှာဖွေခြင်း
-    raw_data = (
-        reader.pages[0].get_contents().get_data().decode("latin1", errors="replace")
+    # Price နှင့် Amount ကို extracted text ကနေ တိုက်ရိုက် ရှာဖွေခြင်း
+    # ဥပမာ: USD\n3.83\nUSD\n38.30 သို့မဟုတ် USD 3.83 USD 38.30
+    old_price = None
+    old_amount = None
+    price_amt_pair = re.search(
+        r"USD\s+(\d+\.\d{2})\s+USD\s+(\d+\.\d{2})", text, re.IGNORECASE
     )
-    amt_text_match = re.search(r"\((USD\s+[A-Z]+CENTS\s+ONLY)\)Tj", raw_data)
-    old_amt_text = amt_text_match.group(1) if amt_text_match else None
+    if price_amt_pair:
+        old_price = price_amt_pair.group(1)
+        old_amount = price_amt_pair.group(2)
 
-    price_amt_matches = re.findall(r"\((\d+\.\d{2})\)Tj", raw_data)
-    old_price = price_amt_matches[0] if len(price_amt_matches) >= 1 else None
-    old_amount = price_amt_matches[1] if len(price_amt_matches) >= 2 else None
+    # Fallback: Total after Discount / To Pay
+    if not old_amount:
+        tot_m = re.search(r"Total\s+after\s+Discount\s+(\d+\.\d{2})", text, re.IGNORECASE)
+        if tot_m:
+            old_amount = tot_m.group(1)
+
+    # Amount in text (e.g. USD THIRTYEIGHTANDTHIRTY CENTS ONLY)
+    amt_text_match = re.search(
+        r"(USD\s+[A-Z\s]+(?:CENTS\s+)?ONLY)", text, re.IGNORECASE
+    )
+    old_amt_text = (
+        re.sub(r"\s+", " ", amt_text_match.group(1)).strip()
+        if amt_text_match
+        else None
+    )
 
     return {
         "composition": composition,
@@ -64,13 +90,23 @@ def extract_invoice_info(pdf_bytes: bytes) -> dict:
     }
 
 
+def _replace_in_stream(data_str: str, old_val: str, new_val: str) -> str:
+    """PDF content stream ထဲက (old_val) Tj သို့မဟုတ် (old_val)TJ ပုံစံအားလုံးကို အစားထိုးသည်"""
+    if not old_val:
+        return data_str
+    escaped_old = re.escape(old_val)
+    # Matches: (3.83)Tj, (3.83) Tj, [(3.83)]TJ, [(3.83)] TJ
+    pattern = rf"\({escaped_old}\)(\s*(?:\]\s*)?T[jJ])"
+    return re.sub(pattern, rf"({new_val})\1", data_str)
+
+
 def update_invoice_pdf(pdf_bytes: bytes, new_price: float, info: dict) -> bytes:
     """မူရင်း PDF လိုင်းများ၊ ဘောင်များနှင့် Font မပျက်စေဘဲ ဈေးနှုန်းနှင့် Amount ပြောင်းလဲသည်"""
     reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
     writer = pypdf.PdfWriter()
     page = reader.pages[0]
 
-    data = page.get_contents().get_data()
+    data_str = _get_page_raw_data(page)
 
     old_price = info["old_price"]
     old_amount = info["old_amount"]
@@ -83,22 +119,16 @@ def update_invoice_pdf(pdf_bytes: bytes, new_price: float, info: dict) -> bytes:
         new_amount_str = f"{new_amount_val:.2f}"
         new_amt_text = amount_to_invoice_text(new_amount_val)
 
-        data = data.replace(
-            f"({old_price})Tj".encode("latin1"),
-            f"({new_price_str})Tj".encode("latin1"),
-        )
-        data = data.replace(
-            f"({old_amount})Tj".encode("latin1"),
-            f"({new_amount_str})Tj".encode("latin1"),
-        )
+        # Price နှင့် Amount အားလုံးကို အစားထိုးခြင်း
+        data_str = _replace_in_stream(data_str, old_price, new_price_str)
+        data_str = _replace_in_stream(data_str, old_amount, new_amount_str)
+
+        # Amount in Text အစားထိုးခြင်း
         if old_amt_text:
-            data = data.replace(
-                f"({old_amt_text})Tj".encode("latin1"),
-                f"({new_amt_text})Tj".encode("latin1"),
-            )
+            data_str = _replace_in_stream(data_str, old_amt_text, new_amt_text)
 
     new_stream = DecodedStreamObject()
-    new_stream.set_data(data)
+    new_stream.set_data(data_str.encode("latin1", errors="replace"))
     page[NameObject("/Contents")] = writer._add_object(new_stream)
     writer.add_page(page)
 
