@@ -42,16 +42,41 @@ def _get_page_raw_data(page) -> str:
 
 
 def extract_invoice_info(pdf_bytes: bytes) -> dict:
-    """PDF ထဲမှ Composition, Qty, Old Price, Old Amount နှင့် Amount Text ကို ဖတ်ယူသည်"""
+    """PDF ထဲမှ Composition, H&M Order No, Description, Qty, Old Price, Old Amount နှင့် Amount Text ကို ဖတ်ယူသည်"""
     reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
     page = reader.pages[0]
     text = page.extract_text() or ""
 
-    # Composition ရှာဖွေခြင်း (ဥပမာ- 100% COTTON)
+    # 1. Composition ရှာဖွေခြင်း (ဥပမာ- 100% COTTON, 100% ACRYLIC)
     comp_match = re.search(r"(\d+%\s*[A-Za-z]+)", text)
     composition = comp_match.group(1).strip().upper() if comp_match else "UNKNOWN"
 
-    # Qty, Old Price, Old Amount ရှာဖွေခြင်း (ဥပမာ- 10 3.83 38.30 သို့မဟုတ် 240 3.83 919.20)
+    # 2. H&M Order No ရှာဖွေခြင်း (ဥပမာ- 768363-1626)
+    order_match = re.search(r"H&M Order No\s*:\s*([\w\-]+)", text, re.IGNORECASE)
+    order_no = order_match.group(1).strip() if order_match else "UNKNOWN"
+
+    # 3. Description name ရှာဖွေခြင်း (ဥပမာ- Top Women Knitted, Polo shirt Infants Knitted)
+    desc_match = re.search(
+        r"\b((?:Top|Polo shirt|Cardigan|Jumper|Shirt|Sweater|T-shirt|Trousers|Shorts|Dress|Skirt|Jacket|Coat)\s+[A-Za-z\s]+?Knitted)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if desc_match:
+        description = re.sub(r"\s+", " ", desc_match.group(1)).strip()
+    else:
+        # Fallback: Cartons နောက်နားက စာသား
+        fallback_desc = re.search(
+            r"Cartons?\s*\n?\s*([A-Za-z][A-Za-z\s\-]+?)(?=\d+%|Pieces|HS Code|\n)",
+            text,
+            re.IGNORECASE,
+        )
+        description = (
+            re.sub(r"\s+", " ", fallback_desc.group(1)).strip()
+            if fallback_desc
+            else "UNKNOWN"
+        )
+
+    # 4. Qty, Old Price, Old Amount ရှာဖွေခြင်း (ဥပမာ- 10 3.83 38.30 သို့မဟုတ် 232 4.35 1009.20)
     qty = None
     old_price = None
     old_amount = None
@@ -62,7 +87,7 @@ def extract_invoice_info(pdf_bytes: bytes) -> dict:
         old_price = row_match.group(2)
         old_amount = row_match.group(3)
 
-    # Raw stream ထဲမှ မူရင်း Amount Text ကို ရှာဖွေခြင်း
+    # 5. Raw stream ထဲမှ မူရင်း Amount Text ကို ရှာဖွေခြင်း
     raw_data = _get_page_raw_data(page)
     amt_text_match = re.search(
         r"\((USD\s+[A-Z\s]+(?:CENTS\s+)?ONLY)\)\s*T[jJ]", raw_data
@@ -71,6 +96,8 @@ def extract_invoice_info(pdf_bytes: bytes) -> dict:
 
     return {
         "composition": composition,
+        "order_no": order_no,
+        "description": description,
         "qty": qty,
         "old_price": old_price,
         "old_amount": old_amount,
@@ -149,18 +176,20 @@ def render_invoice_price_modifier():
 
     # ဖိုင်အားလုံး၏ အချက်အလက်ကို ကြိုတင်ဖတ်ယူခြင်း
     file_infos = {}
-    comp_counts = {}
     for f in uploaded_files:
         f_bytes = f.getvalue()
         info = extract_invoice_info(f_bytes)
         file_infos[f.name] = (f_bytes, info)
-        comp = info["composition"]
-        comp_counts[comp] = comp_counts.get(comp, 0) + 1
 
     st.markdown("---")
     mode = st.radio(
         "ဈေးနှုန်းပြောင်းလဲမည့် ပုံစံ ရွေးချယ်ပါ:",
-        ["Apply Same Price to All", "By Composition"],
+        [
+            "Apply Same Price to All",
+            "By Composition",
+            "By H&M Order No",
+            "By Description",
+        ],
         horizontal=True,
     )
 
@@ -173,26 +202,45 @@ def render_invoice_price_modifier():
             step=0.01,
             format="%.2f",
         )
-        for comp in comp_counts:
-            price_map[comp] = common_price
+        for fname in file_infos:
+            price_map[fname] = common_price
     else:
-        st.write("Composition အလိုက် ပြောင်းလဲမည့် USD Price ကို ဇယားတွင် ရိုက်ထည့်ပါ:")
-        df_comp = pd.DataFrame(
+        field_key_map = {
+            "By Composition": ("composition", "Composition"),
+            "By H&M Order No": ("order_no", "H&M Order No"),
+            "By Description": ("description", "Description"),
+        }
+        info_field, col_label = field_key_map[mode]
+
+        group_counts = {}
+        group_old_prices = {}
+        for _, (_, info) in file_infos.items():
+            g_val = info[info_field]
+            group_counts[g_val] = group_counts.get(g_val, 0) + 1
+            if g_val not in group_old_prices:
+                group_old_prices[g_val] = set()
+            if info["old_price"]:
+                group_old_prices[g_val].add(info["old_price"])
+
+        st.write(f"**{col_label}** အလိုက် ပြောင်းလဲမည့် USD Price ကို ဇယားတွင် ရိုက်ထည့်ပါ:")
+        df_group = pd.DataFrame(
             [
                 {
-                    "Composition": comp,
-                    "File Count": comp_counts[comp],
+                    col_label: g_val,
+                    "Files": group_counts[g_val],
+                    "Old Price(s)": ", ".join(sorted(group_old_prices[g_val])) or "-",
                     "New USD Price": 2.50,
                 }
-                for comp in sorted(comp_counts.keys())
+                for g_val in sorted(group_counts.keys())
             ]
         )
 
         edited_df = st.data_editor(
-            df_comp,
+            df_group,
             column_config={
-                "Composition": st.column_config.TextColumn("Composition", disabled=True),
-                "File Count": st.column_config.NumberColumn("Files", disabled=True, format="%d"),
+                col_label: st.column_config.TextColumn(col_label, disabled=True),
+                "Files": st.column_config.NumberColumn("Files", disabled=True, format="%d"),
+                "Old Price(s)": st.column_config.TextColumn("Old Price(s)", disabled=True),
                 "New USD Price": st.column_config.NumberColumn(
                     "New USD Price",
                     min_value=0.01,
@@ -203,11 +251,15 @@ def render_invoice_price_modifier():
             },
             hide_index=True,
             use_container_width=True,
-            key=f"comp_price_editor_{st.session_state.price_mod_up_key}",
+            key=f"price_editor_{info_field}_{st.session_state.price_mod_up_key}",
         )
 
-        for _, row in edited_df.iterrows():
-            price_map[row["Composition"]] = float(row["New USD Price"])
+        group_price_map = {
+            row[col_label]: float(row["New USD Price"])
+            for _, row in edited_df.iterrows()
+        }
+        for fname, (_, info) in file_infos.items():
+            price_map[fname] = group_price_map.get(info[info_field], 2.50)
 
     # Generate နှင့် Clear ခလုတ်များကို တစ်တန်းတည်း ထားခြင်း
     c1, c2, _ = st.columns([2, 1, 3])
@@ -229,7 +281,7 @@ def render_invoice_price_modifier():
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for fname, (f_bytes, info) in file_infos.items():
-                new_p = price_map.get(info["composition"], 2.50)
+                new_p = price_map.get(fname, 2.50)
                 updated_bytes = update_invoice_pdf(f_bytes, new_p, info)
                 # မူရင်း file name အတိုင်းပဲ ZIP ထဲသို့ ထည့်သွင်းသည်
                 zf.writestr(fname, updated_bytes)
