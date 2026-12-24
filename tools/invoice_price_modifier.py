@@ -50,36 +50,23 @@ def extract_invoice_info(pdf_bytes: bytes) -> dict:
     comp_match = re.search(r"(\d+%\s*[A-Za-z]+)", text)
     composition = comp_match.group(1).strip().upper() if comp_match else "UNKNOWN"
 
-    # Quantity ရှာဖွေခြင်း (Pieces 10 သို့မဟုတ် Pieces\n10)
-    qty_match = re.search(r"Pieces\s+(\d+)", text, re.IGNORECASE)
-    qty = int(qty_match.group(1)) if qty_match else None
-
-    # Price နှင့် Amount ကို extracted text ကနေ တိုက်ရိုက် ရှာဖွေခြင်း
-    # ဥပမာ: USD\n3.83\nUSD\n38.30 သို့မဟုတ် USD 3.83 USD 38.30
+    # Qty, Old Price, Old Amount ရှာဖွေခြင်း (ဥပမာ- 10 3.83 38.30 သို့မဟုတ် 240 3.83 919.20)
+    qty = None
     old_price = None
     old_amount = None
-    price_amt_pair = re.search(
-        r"USD\s+(\d+\.\d{2})\s+USD\s+(\d+\.\d{2})", text, re.IGNORECASE
-    )
-    if price_amt_pair:
-        old_price = price_amt_pair.group(1)
-        old_amount = price_amt_pair.group(2)
 
-    # Fallback: Total after Discount / To Pay
-    if not old_amount:
-        tot_m = re.search(r"Total\s+after\s+Discount\s+(\d+\.\d{2})", text, re.IGNORECASE)
-        if tot_m:
-            old_amount = tot_m.group(1)
+    row_match = re.search(r"\b(\d+)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b", text)
+    if row_match:
+        qty = int(row_match.group(1))
+        old_price = row_match.group(2)
+        old_amount = row_match.group(3)
 
-    # Amount in text (e.g. USD THIRTYEIGHTANDTHIRTY CENTS ONLY)
+    # Raw stream ထဲမှ မူရင်း Amount Text ကို ရှာဖွေခြင်း
+    raw_data = _get_page_raw_data(page)
     amt_text_match = re.search(
-        r"(USD\s+[A-Z\s]+(?:CENTS\s+)?ONLY)", text, re.IGNORECASE
+        r"\((USD\s+[A-Z\s]+(?:CENTS\s+)?ONLY)\)\s*T[jJ]", raw_data
     )
-    old_amt_text = (
-        re.sub(r"\s+", " ", amt_text_match.group(1)).strip()
-        if amt_text_match
-        else None
-    )
+    old_amt_text = amt_text_match.group(1) if amt_text_match else None
 
     return {
         "composition": composition,
@@ -91,11 +78,10 @@ def extract_invoice_info(pdf_bytes: bytes) -> dict:
 
 
 def _replace_in_stream(data_str: str, old_val: str, new_val: str) -> str:
-    """PDF content stream ထဲက (old_val) Tj သို့မဟုတ် (old_val)TJ ပုံစံအားလုံးကို အစားထိုးသည်"""
+    """PDF content stream ထဲက (old_val)Tj သို့မဟုတ် (old_val) TJ ပုံစံအားလုံးကို အစားထိုးသည်"""
     if not old_val:
         return data_str
     escaped_old = re.escape(old_val)
-    # Matches: (3.83)Tj, (3.83) Tj, [(3.83)]TJ, [(3.83)] TJ
     pattern = rf"\({escaped_old}\)(\s*(?:\]\s*)?T[jJ])"
     return re.sub(pattern, rf"({new_val})\1", data_str)
 
