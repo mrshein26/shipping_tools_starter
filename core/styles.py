@@ -192,13 +192,32 @@ div[data-testid="stRadio"] label[data-checked="true"] p {{
 /* ========================================================
    💊 Pills Menu (st.pills) — Single Theme-Aware Rule
    ======================================================== */
+.select-tool-label {{
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.4;
+    margin: 0.25rem 0 0.75rem 0 !important;
+}}
+
+div[data-testid="stPills"] {{
+    margin-top: 0.35rem !important;
+    margin-bottom: 0.5rem !important;
+}}
+
+div[data-testid="stPills"] > div {{
+    gap: 0.55rem !important;
+    row-gap: 0.6rem !important;
+    flex-wrap: wrap !important;
+}}
+
 div[data-testid="stPills"] button,
 button[data-testid="stPill"] {{
     background-color: {box_unselected_bg} !important;
     border: 1px solid {box_unselected_border} !important;
     border-radius: 20px !important;
-    padding: 6px 16px !important;
-    margin-right: 6px !important;
+    padding: 0.42rem 1rem !important;
+    min-height: 38px !important;
+    margin-right: 0 !important;
     transition: all 0.2s ease-in-out !important;
 }}
 div[data-testid="stPills"] button p,
