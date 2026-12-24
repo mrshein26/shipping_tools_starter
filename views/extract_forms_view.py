@@ -492,7 +492,7 @@ def generate_cover_sheets(excel_file, template_path, do_compress=False):
                     
                 zf.writestr(f"{po_no} {sku}-{wh_code}.pdf", final_bytes)
                 count += 1
-            except Exception as e:
+            except Exception:
                 pass
                 
     return zip_buffer.getvalue() if count > 0 else None, count
@@ -968,4 +968,58 @@ def render_extract_forms_ui():
                         if not os.path.exists(template_path): 
                             st.error(f"❌ Master template file `{template_path}` not found!")
                         else:
-                            zip
+                            zip_file_buffer, total_count = generate_cover_sheets(uploaded_excel, template_path, do_compress)
+                            if zip_file_buffer and total_count > 0:
+                                st.success(f"✅ {total_count} Cover Sheets generated successfully!")
+                                add_log(st.session_state.current_user, f"Extract Forms: Generated {total_count} x Cover Sheets")
+                                st.download_button("📥 Download All Cover Sheets (ZIP)", zip_file_buffer, "Generated_Cover_Sheets.zip", "application/zip", use_container_width=True)
+
+        # [6] Certificate of Origin (CL)
+        elif selected_form == "Certificate of Origin (CL)":
+            st.markdown("#### 📄 Certificado De Origen (Chile)")
+            st.caption("ℹ️ Upload CL Invoice PDFs to automatically generate Certificate of Origin Forms.")
+            cl_files = st.file_uploader("Upload Invoice PDFs", type=["pdf", "zip"], accept_multiple_files=True, key=f"cl_{st.session_state.form_up_key}")
+            
+            c1, c2, _ = st.columns([2, 1, 3])
+            if c1.button("⚡ Generate Forms", use_container_width=True, type="primary", key="btn_generate_cl"):
+                if not cl_files: 
+                    st.error("❌ Please upload Invoice PDF files first.")
+                else:
+                    with st.spinner("Generating Certificado De Origen (CL) Forms..."):
+                        template_file = os.path.join(TEMPLATE_DIR, "CERTIFICADO DE ORIGEN (CL).pdf") 
+                        if not os.path.exists(template_file): 
+                            st.error(f"❌ Master template file `{template_file}` not found!")
+                        else:
+                            extracted_files = extract_files(cl_files)
+                            zip_buffer = io.BytesIO()
+                            success_count = 0
+                            try:
+                                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                                    for f_obj in extracted_files:
+                                        try:
+                                            f_obj.seek(0)
+                                            extracted_data = extract_data_for_cl(f_obj.read())
+                                            gen_pdf = generate_cl_pdf(template_file, extracted_data)
+                                            if gen_pdf:
+                                                if do_compress:
+                                                    gen_pdf = compress_pdf_bytes(gen_pdf)
+                                                zf.writestr(f"{os.path.splitext(f_obj.name)[0]}_CO.pdf", gen_pdf)
+                                                success_count += 1
+                                        except: 
+                                            pass
+                                            
+                                if success_count > 0:
+                                    st.success(f"🎉 Successfully generated {success_count} Certificate of Origin (CL) Forms!")
+                                    add_log(st.session_state.current_user, f"Extract Forms: Generated {success_count} x Certificado De Origen (CL)")
+                                    st.download_button("📥 Download Generated CL Forms (ZIP)", zip_buffer.getvalue(), "Certificate_of_Origin_CL_Forms.zip", "application/zip", use_container_width=True)
+                                    
+                            except Exception as e: 
+                                st.error(f"Error processing files: {e}")
+                                
+            if c2.button("🗑️ Clear Files", use_container_width=True, key="clr_cl_files"): 
+                clear_files()
+                st.rerun()
+
+        # [7] Invoice Price Modifier
+        elif selected_form == "Invoice Price Modifier":
+            render_invoice_price_modifier()
