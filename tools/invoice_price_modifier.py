@@ -153,9 +153,25 @@ def update_invoice_pdf(pdf_bytes: bytes, new_price: float, info: dict) -> bytes:
 
 def render_invoice_price_modifier():
     st.subheader("💲 Invoice Price Modifier")
-    st.info(
-        "Invoice PDF များကို Upload တင်ပြီး လိုင်းနှင့် Font မပျက်စေဘဲ USD Price နှင့် "
-        "ဆက်စပ်သော Amount များကို မူရင်းဖိုင်အမည်အတိုင်း ပြောင်းလဲထုတ်ယူနိုင်ပါသည်။"
+    st.markdown(
+        """
+        <div style="
+            background-color: #EFF6FF;
+            color: #1E3A8A;
+            padding: 12px 16px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 0.95rem;
+            margin-bottom: 16px;
+            white-space: nowrap;
+        ">
+            Invoice PDF များ၏ မူရင်းလိုင်းနှင့် Font မပျက်စေဘဲ USD Price နှင့် Amount များကို ပြောင်းလဲထုတ်ယူနိုင်ပါသည်။
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     if "price_mod_up_key" not in st.session_state:
