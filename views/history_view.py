@@ -32,21 +32,21 @@ from core.utils import add_log, extract_files, send_discord_alert
 def compress_pdf_bytes(pdf_bytes, gs_setting="/ebook"):
     """Ghostscript အသုံးပြု၍ PDF Bytes များကို Compress လုပ်ပေးသော Helper Function"""
     if not shutil.which("gs"):
-        return pdf_bytes 
-        
+        return pdf_bytes
+
     with tempfile.TemporaryDirectory() as temp_dir:
         input_path = os.path.join(temp_dir, "input.pdf")
         output_path = os.path.join(temp_dir, "output.pdf")
-        
+
         with open(input_path, "wb") as f:
             f.write(pdf_bytes)
-            
+
         gs_cmd = [
             "gs", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.4",
             f"-dPDFSETTINGS={gs_setting}", "-dNOPAUSE", "-dQUIET", "-dBATCH",
             f"-sOutputFile={output_path}", input_path
         ]
-        
+
         try:
             subprocess.run(gs_cmd, check=True)
             if os.path.exists(output_path):
@@ -56,7 +56,7 @@ def compress_pdf_bytes(pdf_bytes, gs_setting="/ebook"):
                         return comp_bytes
         except Exception:
             pass
-            
+
     return pdf_bytes
 
 def render_history_ui():
@@ -76,7 +76,13 @@ def render_history_ui():
                 "🖨️ High (300 DPI - Print)": "/printer",
                 "🎨 Prepress (Max Quality)": "/prepress"
             }
-            selected_qual = st.selectbox("Quality", list(quality_labels.keys()), index=0, disabled=not do_compress, label_visibility="collapsed")
+            selected_qual = st.selectbox(
+                "Quality",
+                list(quality_labels.keys()),
+                index=0,
+                disabled=not do_compress,
+                label_visibility="collapsed"
+            )
             gs_setting = quality_labels[selected_qual] if do_compress else None
         st.caption("ℹ️ Import/Export automation utilities, PDF compression controls, and user activity logs.")
         if do_compress and not shutil.which("gs"):
@@ -93,7 +99,7 @@ def render_history_ui():
     if "import_lists_res" not in st.session_state: st.session_state.import_lists_res = None
     if "export_summary_res" not in st.session_state: st.session_state.export_summary_res = None
 
-    def clear_files(): 
+    def clear_files():
         st.session_state.up_key += 1
         st.session_state.air_merge_res = None
         st.session_state.arc_res = None
@@ -116,7 +122,8 @@ def render_history_ui():
             with fitz.open(stream=pdf_stream, filetype="pdf") as doc:
                 for page in doc:
                     text += page.get_text() + " "
-        except: pass
+        except Exception:
+            pass
         return text.upper()
 
     def find_in_list_basic(files, target_clean):
@@ -137,100 +144,98 @@ def render_history_ui():
 
         zip_buf = io.BytesIO()
         p_count = 0
-        
+
         with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for asm_f in ext_asm:
                 try:
                     asm_content = asm_f.getvalue()
                     raw_asm = extract_clean_text_fitz(asm_content)
                     clean_asm = re.sub(r'\s+', '', raw_asm)
-                    
-                    dec_m = re.search(r'(200\d{9})', clean_asm) 
+
+                    dec_m = re.search(r'(200\d{9})', clean_asm)
                     if not dec_m:
                         dec_m = re.search(r'DECLARATIONNO.*?(\d{12})', clean_asm)
                     dec_no = dec_m.group(1) if dec_m else f"Combined_{asm_f.name}"
-                    
+
                     awb_m = re.search(r'(GLC[-_]?\d+)', clean_asm)
                     awb_clean = get_alphanumeric(awb_m.group(1)) if awb_m else None
-                    
+
                     inv_m = re.search(r'(TENG[A-Z0-9\-\/]+?20\d{2})', clean_asm)
                     inv_clean = get_alphanumeric(inv_m.group(1)) if inv_m else None
-                    
+
                     lic_m = re.search(r'(OVSEL[A-Z0-9]+)', clean_asm)
                     lic_clean = get_alphanumeric(lic_m.group(1)) if lic_m else None
 
                     m_inv = find_in_list_basic(ext_inv, inv_clean)
                     m_lic = find_in_list_basic(ext_lic, lic_clean)
-                    
+
                     pkg_count = ""
                     if m_inv:
                         inv_text = extract_clean_text_fitz(m_inv.getvalue())
                         pkg_m = re.search(r'TOTAL(?:CTNS|CTN)(\d+)|TOTAL(\d+)(?:CTNS|CTN)', re.sub(r'\s+', '', inv_text))
                         if pkg_m: pkg_count = pkg_m.group(1) or pkg_m.group(2)
-                    
+
                     if not pkg_count:
                         pkg_m_asm = re.search(r'PACKAGES(\d+)', clean_asm)
                         if pkg_m_asm: pkg_count = pkg_m_asm.group(1)
 
                     out_pdf = fitz.open()
                     with fitz.open(stream=asm_content, filetype="pdf") as d: out_pdf.insert_pdf(d)
-                    
+
                     if m_inv:
                         with fitz.open(stream=m_inv.getvalue(), filetype="pdf") as d: out_pdf.insert_pdf(d)
                     if m_lic:
                         with fitz.open(stream=m_lic.getvalue(), filetype="pdf") as d: out_pdf.insert_pdf(d)
-                    
-                    hawb_added = False
+
                     if awb_clean and ext_hawb:
                         for h_f in ext_hawb:
                             imgs = convert_from_bytes(h_f.getvalue(), dpi=150)
                             for i, img in enumerate(imgs):
                                 ocr_txt = pytesseract.image_to_string(img).upper()
                                 page_alpha = get_alphanumeric(ocr_txt)
-                                
+
                                 if awb_clean in page_alpha:
                                     if "BOOKINGNOTE" not in page_alpha:
                                         with fitz.open(stream=h_f.getvalue(), filetype="pdf") as d:
                                             out_pdf.insert_pdf(d, from_page=i, to_page=i)
-                                        hawb_added = True
 
                     f_name = f"{dec_no}_{pkg_count}.pdf" if pkg_count else f"{dec_no}.pdf"
-                    
+
                     final_pdf_bytes = out_pdf.write()
                     out_pdf.close()
-                    
+
                     if do_compress and gs_setting:
                         final_pdf_bytes = compress_pdf_bytes(final_pdf_bytes, gs_setting)
-                        
+
                     zf.writestr(f_name, final_pdf_bytes)
                     p_count += 1
-                except Exception as e:
+                except Exception:
                     pass
         return zip_buf.getvalue(), p_count
 
     def extract_hm_data(text, index):
         data = {}
         data['Sr No.'] = index
-        
+
         order_match = re.search(r"H&M Order No:\s*([0-9-]+)", text)
         data['H&M Order No'] = order_match.group(1) if order_match else ""
-        
+
         inv_no_match = re.search(r"Number:\s*([A-Z0-9-]+)", text)
         data['Invoice No'] = inv_no_match.group(1) if inv_no_match else ""
-        
+
         inv_date_match = re.search(r"Date:\s*([\d-]+)", text)
         data['Invoice Date'] = inv_date_match.group(1) if inv_date_match else ""
-        
+
         dest_match = re.search(r"Final Destination:\s*(.*?)(?=\n\s*(?:The following table|Port of Loading|Warehouse ID|Container No))", text, re.IGNORECASE | re.DOTALL)
-        
+
         if dest_match:
             raw_lines = dest_match.group(1).split('\n')
             skip_words = ["terms of delivery", "sea", "air", "fca", "cpt"]
             clean_lines = [
-                line.strip() for line in raw_lines 
+                line.strip() for line in raw_lines
                 if line.strip() and not any(sw in line.lower() for sw in skip_words)
             ]
-            
+
             if len(clean_lines) >= 2:
                 data['Final Destination Name'] = clean_lines[0]
                 data['Final Destination Code'] = clean_lines[1]
@@ -240,13 +245,13 @@ def render_history_ui():
         else:
             data['Final Destination Name'] = ""
             data['Final Destination Code'] = ""
-            
+
         wh_match = re.search(r"\b([A-Z]{2,3}W\d{3})\b", text)
         data['Warehouse ID'] = wh_match.group(1) if wh_match else ""
-        
+
         raw_desc = ""
         desc_match = re.search(r'(?:Cartons|Description of Goods)(.*?)(?:HS Code|Container No|Total)', text, re.DOTALL | re.IGNORECASE)
-        
+
         if desc_match:
             raw_desc = desc_match.group(1)
         else:
@@ -267,28 +272,28 @@ def render_history_ui():
             data['Description of Goods'] = " ".join(clean_desc.split()).strip()
         else:
             data['Description of Goods'] = ""
-            
+
         cartons_match = re.search(r"(\d+)\s*Cartons", text)
         data['Cartons'] = int(cartons_match.group(1)) if cartons_match else 0
-        
+
         pieces_match = re.search(r"\b(\d+)\s+\d+\.\d{2}\s+\d+\.\d{2}\b", text)
         if pieces_match:
             data['Pieces'] = int(pieces_match.group(1))
         else:
             alt_pieces = re.search(r"(\d+)\s*(?:Pieces|Pcs)\b", text, re.IGNORECASE)
             data['Pieces'] = int(alt_pieces.group(1)) if alt_pieces else 0
-        
+
         net_wt_match = re.search(r"Net Weight:\s*(?:\|\s*)?([\d.]+)\s*KG", text)
         data['Net Weight (KG)'] = float(net_wt_match.group(1)) if net_wt_match else 0.0
-        
+
         gross_wt_match = re.search(r"Gross Weight:\s*(?:\|\s*)?([\d.]+)\s*KG", text)
         data['Gross Weight (KG)'] = float(gross_wt_match.group(1)) if gross_wt_match else 0.0
-        
+
         return data
 
     def process_hm_files(uploaded_files):
         extracted_records = []
-        index = 1 
+        index = 1
         for uploaded_file in uploaded_files:
             if uploaded_file.name.endswith(".zip"):
                 with zipfile.ZipFile(uploaded_file, "r") as z:
@@ -303,9 +308,9 @@ def render_history_ui():
             elif uploaded_file.name.endswith(".pdf"):
                 pdf_stream = io.BytesIO(uploaded_file.getvalue())
                 with pdfplumber.open(pdf_stream) as pdf:
-                     text = "\n".join([page.extract_text() for page in pdf.pages if page.extract_text()])
-                     extracted_records.append(extract_hm_data(text, index))
-                     index += 1
+                    text = "\n".join([page.extract_text() for page in pdf.pages if page.extract_text()])
+                    extracted_records.append(extract_hm_data(text, index))
+                    index += 1
         return extracted_records
 
     def format_hm_excel(writer, df):
@@ -331,22 +336,22 @@ def render_history_ui():
             worksheet.row_dimensions[row_idx].height = 17
             for cell in row:
                 cell.border = border
-                if cell.column == 1: 
+                if cell.column == 1:
                     cell.alignment = center_align
                 elif cell.column in [3, 8]:
                     cell.alignment = left_align_indent
-                elif cell.column >= 9:  
+                elif cell.column >= 9:
                     cell.alignment = right_align_indent
-                    if cell.column >= 11: cell.number_format = '#,##0.00' 
-                    else: cell.number_format = '#,##0' 
+                    if cell.column >= 11: cell.number_format = '#,##0.00'
+                    else: cell.number_format = '#,##0'
                 else:
                     cell.alignment = center_align
-                    
+
         worksheet.column_dimensions['A'].width = 6
-        worksheet.column_dimensions['H'].width = 45  
+        worksheet.column_dimensions['H'].width = 45
         for col in worksheet.columns:
             col_letter = col[0].column_letter
-            if col_letter not in ['A', 'H']: 
+            if col_letter not in ['A', 'H']:
                 worksheet.column_dimensions[col_letter].width = 20
 
     # =========================================================================
@@ -369,28 +374,35 @@ def render_history_ui():
                 st.markdown("##### 📄 Import Data (RO)")
                 st.caption("ℹ️ Upload multiple PDFs or ZIP files to extract RO Import Data into Excel and Rename PDFs.")
                 ro_files = st.file_uploader("Upload RO PDFs or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"ro_{st.session_state.up_key}")
-                
+
                 c_ro1, c_ro2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_ro1.button("⚡ Extract & Rename", use_container_width=True, key="btn_ro_extract", type="primary"):
-                    if not ro_files: 
+                    if not ro_files:
                         st.error("Please upload files.")
                     else:
                         with st.spinner("Extracting RO Data & Renaming PDFs..."):
                             extracted = extract_files(ro_files)
                             all_data = []
-                            renamed_pdfs = [] 
-                            
+                            renamed_pdfs = []
+
                             def c_num(v):
-                                try: return float(re.sub(r'[^\d.]', '', str(v))) if re.sub(r'[^\d.]', '', str(v)) else None
-                                except: return None
+                                try:
+                                    s = re.sub(r'[^\d.]', '', str(v))
+                                    return float(s) if s else None
+                                except Exception:
+                                    return None
+
                             def c_int(v):
-                                try: return int(re.sub(r'[^\d]', '', str(v))) if re.sub(r'[^\d]', '', str(v)) else None
-                                except: return None
+                                try:
+                                    s = re.sub(r'[^\d]', '', str(v))
+                                    return int(s) if s else None
+                                except Exception:
+                                    return None
 
                             for i, f_obj in enumerate(extracted, 1):
                                 f_obj.seek(0)
-                                raw_pdf_bytes = f_obj.read() 
-                                
+                                raw_pdf_bytes = f_obj.read()
+
                                 try:
                                     doc = fitz.open(stream=raw_pdf_bytes, filetype="pdf")
                                     text = "".join([p.get_text("text", sort=True) for p in doc])
@@ -399,10 +411,11 @@ def render_history_ui():
                                     m_dec = re.search(r"(1003\d{8})", text)
                                     m_date = re.search(r"(202\d/\d{2}/\d{2})", text)
                                     m_inv = re.search(r"Invoice[\s\S]{0,100}?A[\s\n\-\:]*([A-Z0-9]+)", text, re.IGNORECASE)
-                                    
+
                                     t_ctn = ""
                                     m_pk = re.search(r"([\d,]+)[\s\n]*PK", text, re.IGNORECASE)
-                                    if m_pk: t_ctn = m_pk.group(1)
+                                    if m_pk:
+                                        t_ctn = m_pk.group(1)
                                     else:
                                         m_pkg = re.search(r"Packages[\s\S]{0,30}?(?<![\d,])([\d,]+)(?![\d,])", text, re.IGNORECASE)
                                         if m_pkg: t_ctn = m_pkg.group(1)
@@ -418,31 +431,37 @@ def render_history_ui():
                                     ctn_str = str(t_ctn).replace("/", "-").strip() if t_ctn else "0"
                                     if "PK" not in ctn_str.upper():
                                         ctn_str += " PK"
-                                    
+
                                     new_pdf_name = f"{i}_{dec_str}_{ctn_str}.pdf"
-                                    
+
                                     final_pdf_bytes = raw_pdf_bytes
                                     if do_compress and gs_setting:
                                         final_pdf_bytes = compress_pdf_bytes(final_pdf_bytes, gs_setting)
-                                        
+
                                     renamed_pdfs.append((new_pdf_name, final_pdf_bytes))
 
                                     all_data.append({
-                                        "No.": i, "Declaration no.": c_int(m_dec.group(1) if m_dec else ""),
-                                        "Declaration date": m_date.group(1) if m_date else "", "Invoice No.": m_inv.group(1) if m_inv else "",
-                                        "Description": "Yarn and Accessories", "Total Ctn": c_num(t_ctn),
-                                        "Net weight": c_num(n_wt), "Gross weight": c_num(g_wt), "CIF Value (USD)": c_num(m_cif.group(1) if m_cif else "")
+                                        "No.": i,
+                                        "Declaration no.": c_int(m_dec.group(1) if m_dec else ""),
+                                        "Declaration date": m_date.group(1) if m_date else "",
+                                        "Invoice No.": m_inv.group(1) if m_inv else "",
+                                        "Description": "Yarn and Accessories",
+                                        "Total Ctn": c_num(t_ctn),
+                                        "Net weight": c_num(n_wt),
+                                        "Gross weight": c_num(g_wt),
+                                        "CIF Value (USD)": c_num(m_cif.group(1) if m_cif else "")
                                     })
-                                except: pass
+                                except Exception:
+                                    pass
 
                             if all_data:
                                 cols = ["No.", "Declaration no.", "Declaration date", "Invoice No.", "Description", "Total Ctn", "Net weight", "Gross weight", "CIF Value (USD)"]
                                 df = pd.DataFrame(all_data)[cols]
-                                
+
                                 tmp_buf = io.BytesIO()
                                 df.to_excel(tmp_buf, index=False, startrow=1)
                                 tmp_buf.seek(0)
-                                
+
                                 wb = load_workbook(tmp_buf)
                                 ws = wb.active
                                 ws.merge_cells('A1:I1')
@@ -482,30 +501,32 @@ def render_history_ui():
                                     zf.writestr("Teng_Hui_RO_Import_Data.xlsx", out_xl.getvalue())
                                     for pdf_name, pdf_bytes in renamed_pdfs:
                                         zf.writestr(pdf_name, pdf_bytes)
-                                
                                 out_zip.seek(0)
 
                                 mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                 try:
                                     send_discord_alert(st.session_state.current_user, "📊 **RO Import Data:** Successfully extracted RO Data & Renamed PDFs.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: pass
-                                
+                                except Exception:
+                                    pass
+
                                 st.session_state.ro_data_res = out_zip.getvalue()
-                            else: 
+                            else:
                                 st.warning("No data extracted.")
 
                 if st.session_state.ro_data_res:
                     st.success("✅ RO Data Excel & Renamed PDFs successfully generated!")
                     st.download_button("📥 Download Excel & Renamed PDFs (ZIP)", st.session_state.ro_data_res, "Renamed_PDFs_and_RO_Data.zip", mime="application/zip", use_container_width=True)
-                    
-                if c_ro2.button("🗑️ Clear Files", key="c_ro_btn", use_container_width=True): clear_files(); st.rerun()
+
+                if c_ro2.button("🗑️ Clear Files", key="c_ro_btn", use_container_width=True):
+                    clear_files()
+                    st.rerun()
 
             elif import_tool == "License Balance":
                 st.markdown("##### ⚖️ License Balance")
                 st.caption("ℹ️ Upload License PDF(s) or ZIP to auto-extract data and generate calculated Balance Sheet Excel.")
-                
+
                 lic_files = st.file_uploader("Upload License PDFs or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"lic_{st.session_state.up_key}")
-                
+
                 c_lic1, c_lic2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_lic1.button("⚡ Generate Excel", use_container_width=True, key="btn_lic_generate", type="primary"):
                     if not lic_files:
@@ -526,11 +547,11 @@ def render_history_ui():
                                 exp_date = exp_match.group(1) if exp_match else ""
 
                                 val_match = re.search(r'Total amount[\s\S]{1,50}?([\d,]+\.\d+)\s*USD', full_text)
-                                total_val = float(val_match.group(1).replace(',','')) if val_match else 0.0
+                                total_val = float(val_match.group(1).replace(',', '')) if val_match else 0.0
 
                                 items = []
                                 blocks = re.split(r'Item No\.\s*\d+\s*Hs code', full_text)[1:]
-                                
+
                                 for i, block in enumerate(blocks, 1):
                                     hs_match = re.search(r'^\s*(\d+)', block)
                                     hs_code = hs_match.group(1) if hs_match else ""
@@ -548,7 +569,7 @@ def render_history_ui():
 
                                     used_qty = 0.0
                                     used_match = re.search(r'Used total quantity.*?(\d{1,3}(?:,\d{3})*\.\d{2})\b', block, re.DOTALL | re.IGNORECASE)
-                                    if used_match: 
+                                    if used_match:
                                         used_qty = float(used_match.group(1).replace(',', ''))
                                     else:
                                         zero_match = re.search(r'Used total quantity.*?0\.00\b', block, re.DOTALL | re.IGNORECASE)
@@ -570,7 +591,7 @@ def render_history_ui():
                                 f_obj.seek(0)
                                 try:
                                     data = extract_license_data(f_obj)
-                                    
+
                                     wb = openpyxl.Workbook()
                                     ws = wb.active
                                     ws.title = "Balance Sheet"
@@ -636,38 +657,38 @@ def render_history_ui():
                                     current_row = start_row + 1
                                     for item in data['Items']:
                                         item_no, hs_code, desc, unit_price, qty, used_qty = item
-                                        
+
                                         ws.cell(row=current_row, column=1, value=item_no).alignment = ALIGN_CENTER
                                         ws.cell(row=current_row, column=2, value=hs_code).alignment = ALIGN_CENTER
                                         ws.cell(row=current_row, column=3, value=desc).alignment = ALIGN_LEFT
-                                        
+
                                         cell_price = ws.cell(row=current_row, column=4, value=unit_price)
                                         cell_price.number_format = '#,##0.000'
                                         cell_price.alignment = ALIGN_RIGHT
-                                        
+
                                         cell_qty = ws.cell(row=current_row, column=5, value=qty)
                                         cell_qty.number_format = '#,##0.00'
                                         cell_qty.alignment = ALIGN_RIGHT
-                                        
+
                                         cell_used = ws.cell(row=current_row, column=6, value=used_qty)
                                         cell_used.number_format = '#,##0.00'
                                         cell_used.alignment = ALIGN_RIGHT
-                                        
+
                                         cell_bal_qty = ws.cell(row=current_row, column=7, value=f"=E{current_row}-F{current_row}")
                                         cell_bal_qty.number_format = '#,##0.00'
                                         cell_bal_qty.alignment = ALIGN_RIGHT
-                                        
+
                                         cell_bal_amt = ws.cell(row=current_row, column=8, value=f"=G{current_row}*D{current_row}")
                                         cell_bal_amt.number_format = '$#,##0.00'
                                         cell_bal_amt.alignment = ALIGN_RIGHT
-                                        
+
                                         for col_idx in range(1, 9):
                                             c = ws.cell(row=current_row, column=col_idx)
                                             c.font = FONT_BODY
                                             c.border = THIN_BORDER
                                             if current_row % 2 == 1:
                                                 c.fill = ZEBRA_FILL
-                                                
+
                                         ws.row_dimensions[current_row].height = 20
                                         current_row += 1
 
@@ -704,13 +725,12 @@ def render_history_ui():
                                     out_xl = io.BytesIO()
                                     wb.save(out_xl)
                                     out_xl.seek(0)
-                                    
+
                                     safe_exp_date = data['Expiry Date'].replace('/', '-') if data['Expiry Date'] else "Unknown_Exp"
                                     excel_filename = f"{data['License No']}_Exp_{safe_exp_date}.xlsx"
-                                    
-                                    generated_files.append((excel_filename, out_xl.getvalue()))
 
-                                except Exception as e:
+                                    generated_files.append((excel_filename, out_xl.getvalue()))
+                                except Exception:
                                     pass
 
                             if len(generated_files) == 1:
@@ -725,7 +745,8 @@ def render_history_ui():
                             mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                             try:
                                 send_discord_alert(st.session_state.current_user, f"⚖️ **License Balance:** Successfully generated {len(generated_files)} Balance Sheet(s).", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                            except: pass
+                            except Exception:
+                                pass
 
                 if st.session_state.lic_res:
                     res = st.session_state.lic_res
@@ -738,50 +759,52 @@ def render_history_ui():
                         key="btn_lic_download",
                         use_container_width=True
                     )
-                    
-                if c_lic2.button("🗑️ Clear Files", key="c_lic_clear", use_container_width=True): clear_files(); st.rerun()
+
+                if c_lic2.button("🗑️ Clear Files", key="c_lic_clear", use_container_width=True):
+                    clear_files()
+                    st.rerun()
 
             elif import_tool == "Extract Import Lists":
                 st.markdown("##### 📦 Extract Import Lists")
                 st.caption("ℹ️ Upload multiple Packing List (Excel) files to generate a consolidated summary grouped by Material Composition.")
-                
+
                 combine_files = st.toggle("ဖိုင်အားလုံးကို ပေါင်း၍ တစ်စောင်တည်းထုတ်မည် (Combine Output)", value=True)
-                
+
                 import_files = st.file_uploader("Upload Packing Lists (Excel)", type=["xlsx"], accept_multiple_files=True, key=f"import_lists_{st.session_state.up_key}")
-                
+
                 c_imp1, c_imp2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_imp1.button("⚡ Extract & Group", use_container_width=True, key="btn_imp_extract", type="primary"):
-                    if not import_files: 
+                    if not import_files:
                         st.error("❌ ကျေးဇူးပြု၍ Packing List Excel ဖိုင်(များ)ကို Upload တင်ပေးပါ။")
                     else:
                         with st.spinner("Extracting and processing data..."):
                             try:
-                                start_row = 14 
-                                
+                                start_row = 14
+
                                 def generate_excel_from_rows(rows, inv_no):
                                     df = pd.DataFrame(rows)
                                     summary_df = df.groupby("Description", sort=False).sum().reset_index()
                                     summary_df.insert(0, 'Sr. No.', range(1, 1 + len(summary_df)))
-                                    
+
                                     totals = {"Sr. No.": "", "Description": "TOTAL:"}
                                     for col in summary_df.columns[2:]: totals[col] = summary_df[col].sum()
                                     summary_df.loc[len(summary_df)] = totals
-                                    
+
                                     wb = openpyxl.Workbook()
                                     ws = wb.active
                                     ws.title = "Consolidated Summary" if combine_files else f"{inv_no} Summary"
-                                    
+
                                     headers = list(summary_df.columns)
                                     ws.append(headers)
-                                    
+
                                     header_font = Font(bold=True, color="FFFFFF")
                                     header_fill = PatternFill(start_color="333333", end_color="333333", fill_type="solid")
                                     thin_border = Border(left=Side(style='thin', color="DDDDDD"), right=Side(style='thin', color="DDDDDD"), top=Side(style='thin', color="DDDDDD"), bottom=Side(style='thin', color="DDDDDD"))
-                                    
+
                                     for col_num, header in enumerate(headers, 1):
                                         cell = ws.cell(row=1, column=col_num)
                                         cell.font, cell.fill, cell.alignment, cell.border = header_font, header_fill, Alignment(horizontal="center", vertical="center"), thin_border
-                                    
+
                                     for r_idx, row in enumerate(dataframe_to_rows(summary_df, index=False, header=False), 2):
                                         for c_idx, value in enumerate(row, 1):
                                             cell = ws.cell(row=r_idx, column=c_idx, value=value)
@@ -796,26 +819,26 @@ def render_history_ui():
                                                     if "Volume" in headers[c_idx-1]: cell.number_format = '0.000'
                                                     elif "Carton(S)" in headers[c_idx-1] or "Sr. No." in headers[c_idx-1]: cell.number_format = '0'
                                                     else: cell.number_format = '0.00'
-                                    
+
                                     total_row_idx = len(summary_df) + 1
                                     for c_idx in range(1, len(headers) + 1):
                                         cell = ws.cell(row=total_row_idx, column=c_idx)
                                         cell.font, cell.fill = Font(bold=True), PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
-                                    
+
                                     ws.column_dimensions['A'].width = 8; ws.column_dimensions['B'].width = 45; ws.column_dimensions['C'].width = 12
                                     ws.column_dimensions['D'].width = 15; ws.column_dimensions['E'].width = 15; ws.column_dimensions['F'].width = 15; ws.column_dimensions['G'].width = 15
-                                    
+
                                     out_xl = io.BytesIO(); wb.save(out_xl); out_xl.seek(0)
                                     return out_xl.getvalue()
 
                                 if combine_files:
                                     combined_rows = []
                                     combined_invoice_no = "Combined_Invoice"
-                                    
+
                                     for import_file in import_files:
                                         df_raw = pd.read_excel(import_file, header=None, engine='openpyxl')
                                         inv_no = "Invoice"
-                                        
+
                                         for r in range(min(12, len(df_raw))):
                                             for c in range(len(df_raw.columns)):
                                                 cell_val = str(df_raw.iloc[r, c]).strip()
@@ -827,25 +850,25 @@ def render_history_ui():
                                                             if combined_invoice_no == "Combined_Invoice": combined_invoice_no = val
                                                             break
                                                     break
-                                                    
+
                                         for i in range(start_row, len(df_raw)):
                                             desc_val = str(df_raw.iloc[i, 0]).strip()
                                             if desc_val.upper() == 'TOTAL:': break
-                                            
+
                                             cartons = df_raw.iloc[i, 4]
                                             if pd.notna(cartons) and str(cartons).replace('.', '', 1).isdigit():
                                                 composition = desc_val
                                                 if i + 1 < len(df_raw) and pd.isna(df_raw.iloc[i+1, 4]) and pd.notna(df_raw.iloc[i+1, 0]):
-                                                     comp = str(df_raw.iloc[i+1, 0]).strip()
-                                                     if comp and comp != 'nan': composition = comp
-                                                     
+                                                    comp = str(df_raw.iloc[i+1, 0]).strip()
+                                                    if comp and comp != 'nan': composition = comp
+
                                                 inv_upper, desc_upper = str(inv_no).upper(), composition.upper()
                                                 if "%" in composition:
                                                     if inv_upper.startswith("LY") or "CUT PIECES" in desc_upper:
                                                         composition = f"{composition} KNITTING PANEL"
                                                     elif inv_upper.startswith("PX") or "YARN" in desc_upper:
                                                         composition = f"{composition} KNITTING YARN"
-                                                     
+
                                                 combined_rows.append({
                                                     "Description": composition, "Carton(S)": float(df_raw.iloc[i, 4]),
                                                     "Quantity": float(df_raw.iloc[i, 5]) if pd.notna(df_raw.iloc[i, 5]) else 0.0,
@@ -853,20 +876,20 @@ def render_history_ui():
                                                     "G.W (KGs)": float(df_raw.iloc[i, 7]) if pd.notna(df_raw.iloc[i, 7]) else 0.0,
                                                     "Volume (CBM)": float(df_raw.iloc[i, 8]) if pd.notna(df_raw.iloc[i, 8]) else 0.0
                                                 })
-                                                
-                                    if not combined_rows: 
+
+                                    if not combined_rows:
                                         st.warning("⚠️ ဖိုင်များထဲတွင် အချက်အလက်များ ရှာမတွေ့ပါ။")
                                     else:
                                         excel_data = generate_excel_from_rows(combined_rows, combined_invoice_no)
                                         st.session_state.import_lists_res = {"mode": "combine", "name": f"{combined_invoice_no} Summary Data.xlsx", "data": excel_data, "count": len(import_files)}
                                 else:
                                     processed_list = []
-                                    
+
                                     for import_file in import_files:
                                         file_rows = []
                                         inv_no = "Invoice"
                                         df_raw = pd.read_excel(import_file, header=None, engine='openpyxl')
-                                        
+
                                         for r in range(min(12, len(df_raw))):
                                             for c in range(len(df_raw.columns)):
                                                 cell_val = str(df_raw.iloc[r, c]).strip()
@@ -877,25 +900,25 @@ def render_history_ui():
                                                             inv_no = val
                                                             break
                                                     break
-                                                    
+
                                         for i in range(start_row, len(df_raw)):
                                             desc_val = str(df_raw.iloc[i, 0]).strip()
                                             if desc_val.upper() == 'TOTAL:': break
-                                            
+
                                             cartons = df_raw.iloc[i, 4]
                                             if pd.notna(cartons) and str(cartons).replace('.', '', 1).isdigit():
                                                 composition = desc_val
                                                 if i + 1 < len(df_raw) and pd.isna(df_raw.iloc[i+1, 4]) and pd.notna(df_raw.iloc[i+1, 0]):
-                                                     comp = str(df_raw.iloc[i+1, 0]).strip()
-                                                     if comp and comp != 'nan': composition = comp
-                                                     
+                                                    comp = str(df_raw.iloc[i+1, 0]).strip()
+                                                    if comp and comp != 'nan': composition = comp
+
                                                 inv_upper, desc_upper = str(inv_no).upper(), composition.upper()
                                                 if "%" in composition:
                                                     if inv_upper.startswith("LY") or "CUT PIECES" in desc_upper:
                                                         composition = f"{composition} KNITTING PANEL"
                                                     elif inv_upper.startswith("PX") or "YARN" in desc_upper:
                                                         composition = f"{composition} KNITTING YARN"
-                                                     
+
                                                 file_rows.append({
                                                     "Description": composition, "Carton(S)": float(df_raw.iloc[i, 4]),
                                                     "Quantity": float(df_raw.iloc[i, 5]) if pd.notna(df_raw.iloc[i, 5]) else 0.0,
@@ -903,34 +926,35 @@ def render_history_ui():
                                                     "G.W (KGs)": float(df_raw.iloc[i, 7]) if pd.notna(df_raw.iloc[i, 7]) else 0.0,
                                                     "Volume (CBM)": float(df_raw.iloc[i, 8]) if pd.notna(df_raw.iloc[i, 8]) else 0.0
                                                 })
-                                                
+
                                         if file_rows:
                                             excel_data = generate_excel_from_rows(file_rows, inv_no)
                                             processed_list.append({"name": f"{inv_no} Summary Data.xlsx", "data": excel_data})
-                                            
-                                    if not processed_list: 
+
+                                    if not processed_list:
                                         st.warning("⚠️ ဖိုင်များထဲတွင် အချက်အလက်များ ရှာမတွေ့ပါ။")
                                     else:
                                         zip_buffer = io.BytesIO()
                                         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
                                             for file_info in processed_list:
                                                 zip_file.writestr(file_info["name"], file_info["data"])
-                                                
+
                                         st.session_state.import_lists_res = {
-                                            "mode": "separate", 
-                                            "name": "Separate_Summaries.zip", 
-                                            "data": zip_buffer.getvalue(), 
+                                            "mode": "separate",
+                                            "name": "Separate_Summaries.zip",
+                                            "data": zip_buffer.getvalue(),
                                             "count": len(import_files)
                                         }
 
                                 mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                 try:
                                     send_discord_alert(st.session_state.current_user, f"📦 **Extract Import Lists:** Successfully processed {len(import_files)} files (Combine: {combine_files}).", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: pass
-                                    
+                                except Exception:
+                                    pass
+
                             except Exception as e:
                                 st.error(f"❌ Error processing files: {e}")
-            
+
                 if st.session_state.get("import_lists_res"):
                     res = st.session_state.import_lists_res
                     if res["mode"] == "combine":
@@ -939,27 +963,36 @@ def render_history_ui():
                     elif res["mode"] == "separate":
                         st.success(f"✅ Successfully processed {res['count']} Excel files separately into a ZIP file!")
                         st.download_button("📥 Download All Files (ZIP)", res["data"], res["name"], mime="application/zip", key="btn_imp_download_zip_final", use_container_width=True)
-                    
-                if c_imp2.button("🗑️ Clear Files", key="c_imp_clear_final", use_container_width=True): 
+
+                if c_imp2.button("🗑️ Clear Files", key="c_imp_clear_final", use_container_width=True):
                     clear_files()
                     st.session_state.pop("import_lists_res", None)
                     st.rerun()
 
     # ---------------------------------------------------------
-    # 📤 EXPORT TOOLS TAB
+    # 📤 EXPORT TOOLS TAB (Dropdown Selectbox)
     # ---------------------------------------------------------
     with tab_export:
-        export_tool = st.radio(
-            "Select Export Tool",
-            ["Air Documents Merge", "Remove & Combine", "Export Data", "Rex Data", "Extract Export Summary", "Extract Inv no"],
-            horizontal=True,
-            label_visibility="collapsed"
-        )
+        col_exp_sel, _ = st.columns([2.8, 3.2])
+        with col_exp_sel:
+            export_tool = st.selectbox(
+                "Select Export Tool",
+                [
+                    "Air Documents Merge",
+                    "Remove & Combine",
+                    "Export Data",
+                    "Rex Data",
+                    "Extract Export Summary",
+                    "Extract Inv no",
+                ],
+                key="export_tool_select",
+            )
+
         with st.container(border=True):
             if export_tool == "Air Documents Merge":
                 st.markdown("##### ✈️ Air Documents Merge")
                 st.caption("ℹ️ HAWB Scan ဖိုင်များမှ AWB No ကို OCR ဖြင့် ဖတ်၍ ပေါင်းစည်းပေးပါသည်။")
-                
+
                 c1, c2 = st.columns(2)
                 with c1:
                     u_asm = st.file_uploader("Upload ASM", type=["pdf", "zip"], accept_multiple_files=True, key=f"air_asm_{st.session_state.up_key}")
@@ -969,20 +1002,21 @@ def render_history_ui():
                     u_hawb = st.file_uploader("Upload Scanned HAWBs", type=["pdf", "zip"], accept_multiple_files=True, key=f"air_hawb_{st.session_state.up_key}")
 
                 btn_col1, btn_col2, _ = st.columns([2.2, 1.2, 2.6])
+                process_clicked = False
 
                 with btn_col1:
                     if st.session_state.get('air_merge_res') and st.session_state.air_merge_res.get("cnt", 0) > 0:
                         res = st.session_state.air_merge_res
                         st.download_button("📥 Download Result ZIP", data=res["data"], file_name="Air_Merge_Doc.zip", mime="application/zip", use_container_width=True, key="download_air_merge_success")
-                        process_clicked = False 
                     else:
                         process_clicked = st.button("🔗 Process Air Docs Merge", use_container_width=True, key="process_air_docs_btn", type="primary")
 
                 with btn_col2:
                     if st.button("🗑️ Clear Files", key="clear_air_merge_final", use_container_width=True):
                         st.session_state.air_merge_res = None
-                        clear_files(); st.rerun()
-                
+                        clear_files()
+                        st.rerun()
+
                 if process_clicked:
                     if not u_asm: st.error("ASM ဖိုင်တင်ပေးရန် လိုအပ်ပါသည်။")
                     else:
@@ -991,11 +1025,12 @@ def render_history_ui():
                             if res_cnt > 0:
                                 status.update(label="✅ လုပ်ဆောင်မှု ပြီးစီးပါပြီ", state="complete", expanded=False)
                                 st.session_state.air_merge_res = {"data": res_data, "cnt": res_cnt}
-                                
+
                                 mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                 try:
                                     send_discord_alert(st.session_state.current_user, f"✈️ **Air Docs Merge:** Merged **{res_cnt}** files.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: pass
+                                except Exception:
+                                    pass
 
                                 st.success(f"စုစုပေါင်း {res_cnt} ဖိုင် ပေါင်းစည်းပြီးပါပြီ။")
                                 st.rerun()
@@ -1007,7 +1042,7 @@ def render_history_ui():
                 st.markdown("##### ✂️ Remove & Combine")
                 st.caption("ℹ️ Upload multiple PDFs or ZIP files to remove unnecessary pages and combine them.")
                 arc_files = st.file_uploader("Upload PDFs or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"arc_{st.session_state.up_key}")
-                
+
                 c_arc1, c_arc2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_arc1.button("⚡ Process & Combine", use_container_width=True, key="btn_arc_process", type="primary"):
                     if not arc_files: st.error("Please upload PDF or ZIP files.")
@@ -1022,7 +1057,7 @@ def render_history_ui():
                                     metadata = {'filename': f_obj.name, 'file_obj': f_obj, 'export_no': None, 'elns_val': None, 'is_notification': False}
                                     elns_name = re.search(r'(OVSEL[A-Z0-9\-/]+)', metadata['filename'], re.IGNORECASE)
                                     if elns_name: metadata['elns_val'] = elns_name.group(1).upper()
-                                    
+
                                     try:
                                         with pdfplumber.open(f_obj) as pdf:
                                             full_text = "".join([page.extract_text() + "\n" for page in pdf.pages if page.extract_text()])
@@ -1032,16 +1067,17 @@ def render_history_ui():
                                                 else:
                                                     name_match = re.search(r'(\d{10,15})', metadata['filename'])
                                                     if name_match: metadata['export_no'] = name_match.group(1)
-                                                    
+
                                                 if not metadata.get('elns_val'):
                                                     elns_match = re.search(r'ELNS[\s\n:-]*([A-Z0-9\-/]{5,})', full_text, re.IGNORECASE)
                                                     if elns_match: metadata['elns_val'] = elns_match.group(1).strip()
                                                 if not metadata.get('elns_val'):
                                                     ovsel_match = re.search(r'(OVSEL[A-Z0-9\-/]+)', full_text, re.IGNORECASE)
                                                     if ovsel_match: metadata['elns_val'] = ovsel_match.group(1).strip()
-                                                    
+
                                                 metadata['is_notification'] = "Allowed shipment notification" in full_text
-                                    except: pass
+                                    except Exception:
+                                        pass
                                     pdf_list.append(metadata)
 
                                 groups = {}; elns_to_eno = {}
@@ -1058,7 +1094,7 @@ def render_history_ui():
                                         target_eno = elns_to_eno[elns]
                                         if data not in groups[target_eno]: groups[target_eno].append(data)
 
-                                zip_buf = io.BytesIO(); count = 0                            
+                                zip_buf = io.BytesIO(); count = 0
                                 with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
                                     for eno, members in groups.items():
                                         if len(members) >= 2:
@@ -1071,13 +1107,13 @@ def render_history_ui():
                                             for member in members:
                                                 if member.get('is_notification') and not original_notification_name:
                                                     original_notification_name = member['filename']
-                                                
+
                                                 is_pure_license_file = bool(not member.get('export_no') and member.get('elns_val')) or bool(re.search(r'(OVSEL|LICEN)', member['filename'], re.IGNORECASE))
-                                                
+
                                                 member['file_obj'].seek(0)
                                                 reader = PdfReader(member['file_obj'])
                                                 total_pages = len(reader.pages)
-                                                
+
                                                 for page_num, page in enumerate(reader.pages, start=1):
                                                     if is_pure_license_file:
                                                         writer.add_page(page); found_valid_pages = True; continue
@@ -1085,47 +1121,48 @@ def render_history_ui():
                                                     txt = page.extract_text() or ""
                                                     clean_txt = re.sub(r'[\s\-_:,]', '', txt.upper())
                                                     clean_elns = re.sub(r'[\s\-_:,]', '', group_elns.upper()) if group_elns else ""
-                                                    
+
                                                     targets = ["INWARDPROCESSING", "COMMERCIALINVOICE", "PACKINGLIST", "SALECONTRACT", "EXPORTLICENSE", "EXPORTLICENCE", "DEPARTMENTOFTRADE", "MINISTRYOFCOMMERCE", "OVERSEASEXPORT", "APPROVAL", "ELNS"]
                                                     exclusions = ["SHIPPINGINSTRUCTION", "BOOKINGCONFIRMATION", "BOOKINGNOTE"]
-                                                    
+
                                                     has_target = any(t in clean_txt for t in targets)
                                                     has_elns = bool(clean_elns and len(clean_elns) > 5 and clean_elns in clean_txt)
                                                     has_exclusion = any(e in clean_txt for e in exclusions)
-                                                    
+
                                                     is_strong_target = has_elns or "EXPORTLICENCE" in clean_txt or "EXPORTLICENSE" in clean_txt
                                                     is_adding = False
-                                                                                                        
-                                                    if is_strong_target: 
-                                                        is_adding = True 
-                                                        has_exclusion = False 
-                                                    elif has_target: 
+
+                                                    if is_strong_target:
                                                         is_adding = True
-                                                    elif has_exclusion: 
+                                                        has_exclusion = False
+                                                    elif has_target:
+                                                        is_adding = True
+                                                    elif has_exclusion:
                                                         is_adding = False
-                                                        
+
                                                     is_image = len(clean_txt) < 20
                                                     if is_adding and not has_exclusion:
                                                         writer.add_page(page); found_valid_pages = True
                                                     elif is_image and page_num >= total_pages - 2:
                                                         writer.add_page(page); found_valid_pages = True
-                                                    
+
                                             if found_valid_pages:
                                                 save_name = original_notification_name if original_notification_name else f"{eno}_combined.pdf"
                                                 out_pdf = io.BytesIO(); writer.write(out_pdf)
-                                                
+
                                                 final_pdf_bytes = out_pdf.getvalue()
                                                 if do_compress and gs_setting:
                                                     final_pdf_bytes = compress_pdf_bytes(final_pdf_bytes, gs_setting)
-                                                    
+
                                                 zf.writestr(save_name, final_pdf_bytes); count += 1
 
                                 if count > 0:
                                     mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                     try:
                                         send_discord_alert(st.session_state.current_user, f"✂️ **ARC:** Successfully combined **{count}** PDFs.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                    except: pass
-                                    
+                                    except Exception:
+                                        pass
+
                                     st.session_state.arc_res = {"count": count, "zip_data": zip_buf.getvalue()}
                                 else:
                                     st.warning("⚠️ No valid PDF pairs found to combine.")
@@ -1140,41 +1177,41 @@ def render_history_ui():
                 st.markdown("##### 📄 Export Data")
                 st.caption("ℹ️ Upload multiple PDFs or ZIP files to extract Export Data into Excel.")
                 exp_files = st.file_uploader("Upload Export PDFs or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"exp_{st.session_state.up_key}")
-                
+
                 c_pdf1, c_pdf2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_pdf1.button("⚡ Extract & Rename", use_container_width=True, key="btn_pdf_extract", type="primary"):
-                    if not exp_files: 
+                    if not exp_files:
                         st.error("Please upload files.")
                     else:
-                        st.session_state.pdf_files_res = None 
-                        
+                        st.session_state.pdf_files_res = None
+
                         with st.spinner("Extracting Export Data & Renaming PDFs..."):
                             extracted = extract_files(exp_files)
                             extracted.sort(key=lambda x: x.name)
-                            
+
                             all_data = []
-                            renamed_pdfs = [] 
-                            
+                            renamed_pdfs = []
+
                             def format_date(d_str):
                                 try: return datetime.strptime(d_str.strip(), "%Y/%m/%d")
-                                except: return None
+                                except Exception: return None
                             def to_float(v):
                                 try: return round(float(re.sub(r'[^\d\.]', '', str(v))), 3)
-                                except: return None
+                                except Exception: return None
                             def to_int(v):
                                 try: return int(re.sub(r'[^\d]', '', str(v)))
-                                except: return None
+                                except Exception: return None
 
-                            for i, f_obj in enumerate(extracted, 1): 
+                            for i, f_obj in enumerate(extracted, 1):
                                 f_obj.seek(0)
-                                raw_pdf_bytes = f_obj.read() 
+                                raw_pdf_bytes = f_obj.read()
                                 f_obj.seek(0)
-                                
+
                                 try:
                                     reader = PdfReader(f_obj)
                                     page1_text = reader.pages[0].extract_text() if len(reader.pages) > 0 else ""
                                     full_text = " ".join([p.extract_text() for p in reader.pages])
-                                    
+
                                     c_p1 = re.sub(r'\s+', ' ', page1_text)
                                     c_f = re.sub(r'\s+', ' ', full_text)
 
@@ -1192,28 +1229,29 @@ def render_history_ui():
                                     ctn_str = str(t_ctn).replace("/", "-").strip() if t_ctn else "0"
                                     if "PK" not in ctn_str.upper():
                                         ctn_str += " PK"
-                                    
+
                                     new_pdf_name = f"{i}_{decl_no}_{ctn_str}.pdf"
-                                    
+
                                     final_pdf_bytes = raw_pdf_bytes
                                     if do_compress and gs_setting:
                                         final_pdf_bytes = compress_pdf_bytes(final_pdf_bytes, gs_setting)
-                                        
+
                                     renamed_pdfs.append((new_pdf_name, final_pdf_bytes))
 
                                     all_data.append({
-                                        "No.": i, 
-                                        "Declaration no.": decl_no, 
+                                        "No.": i,
+                                        "Declaration no.": decl_no,
                                         "Declaration date": decl_date,
-                                        "Export license no.": license_no, 
-                                        "Total Pcs": to_int(t_pcs), 
+                                        "Export license no.": license_no,
+                                        "Total Pcs": to_int(t_pcs),
                                         "Total Ctn": to_int(t_ctn),
-                                        "Net weight": to_float(n_wt), 
-                                        "Gross weight": to_float(g_wt), 
-                                        "CMP (USD)": to_float(cmp_v), 
+                                        "Net weight": to_float(n_wt),
+                                        "Gross weight": to_float(g_wt),
+                                        "CMP (USD)": to_float(cmp_v),
                                         "FOB (USD)": to_float(fob_v)
                                     })
-                                except: pass
+                                except Exception:
+                                    pass
 
                             if all_data:
                                 df = pd.DataFrame(all_data)
@@ -1221,11 +1259,11 @@ def render_history_ui():
                                 with pd.ExcelWriter(out_xl, engine='openpyxl') as writer:
                                     df.to_excel(writer, index=False, sheet_name='Export_Data', startrow=1)
                                     ws = writer.sheets['Export_Data']
-                                    
+
                                     ws.cell(row=1, column=1, value="TENG HUI (MYANMAR) KNITTING CO.,LTD_EXPORT DATA LISTS").font = Font(bold=True, size=16)
                                     h_fill = PatternFill(start_color='D9D9D9', end_color='D9D9D9', fill_type='solid')
                                     t_border = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
-                                    
+
                                     for cell in ws[2]:
                                         cell.fill, cell.font, cell.border = h_fill, Font(bold=True), t_border
                                         cell.alignment = Alignment(horizontal='center', vertical='center')
@@ -1248,7 +1286,7 @@ def render_history_ui():
 
                                     ws.auto_filter.ref = f"A2:{get_column_letter(df.shape[1])}{last_row}"
                                     ws.freeze_panes = "A3"
-                                    
+
                                     for col in ws.columns:
                                         c_let = get_column_letter(col[0].column)
                                         if c_let == 'A': ws.column_dimensions[c_let].width = 5.0
@@ -1260,24 +1298,26 @@ def render_history_ui():
                                     for pdf_name, pdf_bytes in renamed_pdfs:
                                         zf.writestr(pdf_name, pdf_bytes)
                                 out_zip.seek(0)
-                                
+
                                 mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                 try:
                                     send_discord_alert(st.session_state.current_user, "📄 **Export Data:** Successfully extracted Export Data & Renamed PDFs.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: pass
+                                except Exception:
+                                    pass
 
                                 st.session_state.pdf_files_res = out_zip.getvalue()
-                            else: st.warning("No data extracted.")
+                            else:
+                                st.warning("No data extracted.")
 
                 pdf_data = st.session_state.get('pdf_files_res')
                 if pdf_data is not None:
                     if isinstance(pdf_data, bytes):
                         st.success("✅ Export Data Excel & Renamed PDFs successfully generated!")
                         st.download_button(
-                            "📥 Download Excel & Renamed PDFs (ZIP)", 
-                            data=pdf_data, 
-                            file_name="Export_Data_and_Renamed_PDFs.zip", 
-                            mime="application/zip", 
+                            "📥 Download Excel & Renamed PDFs (ZIP)",
+                            data=pdf_data,
+                            file_name="Export_Data_and_Renamed_PDFs.zip",
+                            mime="application/zip",
                             use_container_width=True
                         )
                     else:
@@ -1289,7 +1329,7 @@ def render_history_ui():
                 st.markdown("##### 📋 Rex Data")
                 st.caption("ℹ️ Upload multiple PDFs or ZIP files to extract REX Data into Excel.")
                 rex_files = st.file_uploader("Upload REX PDFs or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"rex_{st.session_state.up_key}")
-                
+
                 c_rex1, c_rex2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_rex1.button("⚡ Extract Data", use_container_width=True, key="btn_rex_extract", type="primary"):
                     if not rex_files: st.error("Please upload files.")
@@ -1297,7 +1337,7 @@ def render_history_ui():
                         with st.spinner("Extracting REX Data..."):
                             extracted = extract_files(rex_files)
                             all_data = []
-                            
+
                             for f_obj in extracted:
                                 f_obj.seek(0)
                                 try:
@@ -1316,21 +1356,21 @@ def render_history_ui():
 
                                         raw_hs = list(re.finditer(r'\bHS\s*([\d\.]+)', text, re.IGNORECASE))
                                         valid_hs = [m for m in raw_hs if len(re.sub(r'\D', '', m.group(1))) >= 6]
-                                        
+
                                         for i, match in enumerate(valid_hs):
                                             hs_code = re.sub(r'\D', '', match.group(1))[:6]
                                             end_pos = valid_hs[i+1].start() if i + 1 < len(valid_hs) else len(text)
                                             block = text[match.end():end_pos]
-                                            
+
                                             n_match = re.search(r'Item name\s+(.*?)(?=\n|Quantity)', block, re.DOTALL | re.IGNORECASE)
                                             q_match = re.search(r'Quantity\s*\(\s*2\s*\)\D*([\d,\.]+)', block, re.IGNORECASE)
                                             v_match = re.search(r'Item value\D*([\d,\.]+)', block, re.IGNORECASE)
-                                            
+
                                             if n_match and q_match and v_match:
                                                 p_desc = n_match.group(1).strip()
                                                 if p_desc.isdigit() or len(p_desc) < 3:
-                                                     alt_name = re.search(r'([A-Za-z][A-Za-z\s%]+(?:Knitted|Woven)[^\n]+)', block)
-                                                     if alt_name: p_desc = alt_name.group(1).strip()
+                                                    alt_name = re.search(r'([A-Za-z][A-Za-z\s%]+(?:Knitted|Woven)[^\n]+)', block)
+                                                    if alt_name: p_desc = alt_name.group(1).strip()
 
                                                 all_data.append({
                                                     "Product Description": re.sub(r'\s+', ' ', p_desc).upper(),
@@ -1339,7 +1379,8 @@ def render_history_ui():
                                                     "Quantity (PCS)": int(float(q_match.group(1).replace(',', ''))),
                                                     "Value (USD)": float(v_match.group(1).replace(',', ''))
                                                 })
-                                except: pass
+                                except Exception:
+                                    pass
 
                             if all_data:
                                 df = pd.DataFrame(all_data)
@@ -1347,7 +1388,7 @@ def render_history_ui():
                                 df.insert(1, 'Company', "TENG HUI (MYANMAR) KNITTING CO.,LTD")
                                 df.insert(2, 'Name REX Reg No.', "MMREX01032")
                                 df.insert(5, 'Criteria', "W")
-                                
+
                                 cols = ['No.', 'Company', 'Name REX Reg No.', 'Product Description', 'HS (6-digit)', 'Criteria', 'Destination', 'EL/ED No.', 'Invoice No', 'Port', 'Quantity (PCS)', 'Value (USD)']
                                 df = df.reindex(columns=cols)
                                 df.columns = [c.upper() for c in df.columns]
@@ -1358,7 +1399,7 @@ def render_history_ui():
                                     ws = writer.sheets['Sheet1']
                                     ws.auto_filter.ref = ws.dimensions
                                     ws.freeze_panes = 'A2'
-                                    
+
                                     for col in ws.columns:
                                         c_let = col[0].column_letter
                                         max_len = max([len(str(c.value)) for c in col if c.value] + [0])
@@ -1366,7 +1407,7 @@ def render_history_ui():
                                         elif c_let == 'B': ws.column_dimensions[c_let].width = 40
                                         elif c_let == 'I': ws.column_dimensions[c_let].width = 25
                                         else: ws.column_dimensions[c_let].width = max_len + 4
-                                            
+
                                         for cell in col:
                                             if cell.row == 1:
                                                 cell.font, cell.alignment = Font(bold=True), Alignment(horizontal='center', vertical='center')
@@ -1374,17 +1415,19 @@ def render_history_ui():
                                                 if c_let in ['K', 'L']: cell.alignment = Alignment(horizontal='right', vertical='center')
                                                 elif c_let in ['B', 'D']: cell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
                                                 else: cell.alignment = Alignment(horizontal='center', vertical='center')
-                                                
-                                                if c_let in ['E', 'H']: cell.number_format = '@' 
+
+                                                if c_let in ['E', 'H']: cell.number_format = '@'
                                                 elif c_let == 'L': cell.number_format = '#,##0.00'
 
                                 mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                 try:
                                     send_discord_alert(st.session_state.current_user, "📋 **REX Data:** Successfully extracted REX Data to Excel.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: pass
+                                except Exception:
+                                    pass
 
                                 st.session_state.rex_data_res = out_xl.getvalue()
-                            else: st.warning("No data extracted.")
+                            else:
+                                st.warning("No data extracted.")
 
                 if st.session_state.rex_data_res:
                     st.success("✅ REX Data Excel successfully generated!")
@@ -1394,49 +1437,49 @@ def render_history_ui():
             elif export_tool == "Extract Export Summary":
                 st.markdown("##### 📊 Extract Export Summary")
                 st.caption("ℹ️ Upload Booking List (Excel) to extract standard summary data. Items are grouped, PO Numbers are cleanly merged with commas, and errors are fixed.")
-                
-                if "export_summary_res" not in st.session_state: 
+
+                if "export_summary_res" not in st.session_state:
                     st.session_state.export_summary_res = None
-                    
+
                 export_summary_file = st.file_uploader("Upload Booking List (Excel)", type=["xlsx"], key=f"export_summary_{st.session_state.up_key}")
-                
+
                 c_exp_sum1, c_exp_sum2, _ = st.columns([2.2, 1.2, 2.6])
                 if c_exp_sum1.button("⚡ Extract Standard Summary", use_container_width=True, key="btn_exp_sum_extract", type="primary"):
-                    if not export_summary_file: 
+                    if not export_summary_file:
                         st.error("❌ ကျေးဇူးပြု၍ Booking List Excel ဖိုင်ကို Upload တင်ပေးပါ။")
                     else:
                         with st.spinner("Extracting and generating Standard Export Summary..."):
                             try:
                                 xl = pd.ExcelFile(export_summary_file)
                                 sheet_names = xl.sheet_names
-                                
+
                                 first_sheet_df = pd.read_excel(export_summary_file, sheet_name=sheet_names[0], nrows=0)
                                 raw_title = first_sheet_df.columns[0] if len(first_sheet_df.columns) > 0 else ""
                                 tod_match = re.search(r'TOD\s+(.*)', raw_title, re.IGNORECASE)
                                 tod_val = tod_match.group(1).strip().upper() if tod_match else sheet_names[0]
-                                
+
                                 def clean_and_group_preserve_order(df):
                                     df['WH CODE'] = df['WH CODE'].ffill()
                                     df['COMPOSITION'] = df['COMPOSITION'].ffill()
                                     df = df.dropna(subset=['DESCRIPTION'])
-                                    
+
                                     if 'PO NO' in df.columns:
                                         df['PO NO'] = df['PO NO'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
                                         df['PO NO'] = df['PO NO'].replace(['nan', 'NaN', 'None', ''], pd.NA).fillna("")
                                     else:
                                         df['PO NO'] = ""
-                                        
+
                                     if 'HS CODE' in df.columns:
                                         df['HS CODE'] = df['HS CODE'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
                                         df['HS CODE'] = df['HS CODE'].replace(['nan', 'NaN', 'None', ''], pd.NA).fillna("")
                                     else:
                                         df['HS CODE'] = ""
-                                    
+
                                     for col in ['PCS', 'CTNS', 'G.W', 'CBM']:
                                         df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce').fillna(0)
-                                    
+
                                     df['orig_idx'] = df.index
-                                    
+
                                     grouped = df.groupby(['WH CODE', 'DESCRIPTION', 'COMPOSITION', 'HS CODE'], as_index=False, dropna=False).agg({
                                         'PCS': 'sum',
                                         'CTNS': 'sum',
@@ -1444,15 +1487,15 @@ def render_history_ui():
                                         'CBM': 'sum',
                                         'orig_idx': 'min'
                                     })
-                                    
+
                                     grouped = grouped.sort_values('orig_idx').drop(columns=['orig_idx'])
                                     unique_wh_codes = df['WH CODE'].drop_duplicates().tolist()
-                                    
+
                                     return grouped, unique_wh_codes
 
                                 wb = openpyxl.Workbook()
                                 wb.remove(wb.active)
-                                
+
                                 font_name = "Calibri"
                                 header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
                                 header_font = Font(name=font_name, size=11, bold=True, color="FFFFFF")
@@ -1461,65 +1504,65 @@ def render_history_ui():
                                 grand_total_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
                                 grand_total_font = Font(name=font_name, size=11, bold=True, color="000000")
                                 regular_font = Font(name=font_name, size=11)
-                                
+
                                 center_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
                                 left_align = Alignment(horizontal="left", vertical="center", wrap_text=True)
                                 right_align = Alignment(horizontal="right", vertical="center")
-                                
+
                                 thin_border = Side(style='thin', color='D9D9D9')
                                 double_border = Side(style='double', color='000000')
                                 top_thin_bottom_double = Border(top=thin_border, bottom=double_border, left=thin_border, right=thin_border)
                                 cell_border = Border(left=thin_border, right=thin_border, top=thin_border, bottom=thin_border)
-                                
+
                                 headers = ["WH CODE", "PO NO", "DESCRIPTION", "COMPOSITION", "Hs Code", "PCS", "CTNS", "G.W", "CBM"]
-                                
+
                                 processed_sheets = []
                                 for s_name in sheet_names:
                                     if 'TH' in s_name.upper() or 'CY' in s_name.upper():
                                         sheet_type = "TH Summary" if 'TH' in s_name.upper() else "CY Summary"
-                                        
+
                                         df_orig = pd.read_excel(export_summary_file, sheet_name=s_name, header=1)
                                         df_orig['WH CODE'] = df_orig['WH CODE'].ffill()
                                         df_orig['COMPOSITION'] = df_orig['COMPOSITION'].ffill()
-                                        
+
                                         df_clean_processing = df_orig.copy()
                                         if 'PO NO' in df_clean_processing.columns:
                                             df_clean_processing['PO NO'] = df_clean_processing['PO NO'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
                                             df_clean_processing['PO NO'] = df_clean_processing['PO NO'].replace(['nan', 'NaN', 'None'], "")
                                         else:
                                             df_clean_processing['PO NO'] = ""
-                                            
+
                                         if 'HS CODE' in df_clean_processing.columns:
                                             df_clean_processing['HS CODE'] = df_clean_processing['HS CODE'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
                                             df_clean_processing['HS CODE'] = df_clean_processing['HS CODE'].replace(['nan', 'NaN', 'None'], "")
                                         else:
                                             df_clean_processing['HS CODE'] = ""
-                                        
+
                                         def get_clean_pos(x):
                                             valid_pos = sorted(list(set([str(i) for i in x if str(i).strip() and str(i).lower() not in ['nan', 'none']])))
                                             return ", ".join(valid_pos)
 
                                         grouped_po_map = df_clean_processing.groupby(['WH CODE', 'DESCRIPTION', 'COMPOSITION', 'HS CODE'], dropna=False)['PO NO'].apply(get_clean_pos).to_dict()
-                                        
+
                                         data, wh_order = clean_and_group_preserve_order(df_orig.copy())
-                                        
+
                                         data['PO NO'] = data.set_index(['WH CODE', 'DESCRIPTION', 'COMPOSITION', 'HS CODE']).index.map(grouped_po_map).fillna("")
-                                        
+
                                         processed_sheets.append((sheet_type, data, wh_order))
-                                        
+
                                 if not processed_sheets:
                                     st.error("❌ TH သို့မဟုတ် CY ဆိုသည့် Sheet အမည်များကို ရှာမတွေ့ပါ။")
                                 else:
                                     for sheet_title, data, wh_order in processed_sheets:
                                         ws = wb.create_sheet(title=sheet_title)
-                                        
+
                                         ws.append([f"H&M SHIPPING SUMMARY REPORT - TOD {tod_val}"])
                                         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=9)
                                         ws.cell(row=1, column=1).font = Font(name=font_name, size=14, bold=True, color="1F4E78")
                                         ws.cell(row=1, column=1).alignment = Alignment(horizontal="left", vertical="center")
                                         ws.row_dimensions[1].height = 25
                                         ws.append([])
-                                        
+
                                         ws.append(headers)
                                         header_row_idx = 3
                                         ws.row_dimensions[header_row_idx].height = 24
@@ -1529,17 +1572,17 @@ def render_history_ui():
                                             cell.alignment = center_align
                                             cell.border = cell_border
 
-                                        ws.auto_filter.ref = f"A3:I3"
+                                        ws.auto_filter.ref = "A3:I3"
                                         ws.freeze_panes = "A4"
 
                                         current_row = 4
-                                        
+
                                         for wh_code in wh_order:
                                             sub_df = data[data['WH CODE'] == wh_code]
                                             if sub_df.empty: continue
-                                                
+
                                             start_group_row = current_row
-                                            
+
                                             for _, row in sub_df.iterrows():
                                                 ws.append([
                                                     row['WH CODE'], row['PO NO'], row['DESCRIPTION'], row['COMPOSITION'], row['HS CODE'],
@@ -1550,31 +1593,31 @@ def render_history_ui():
                                                     cell = ws.cell(row=current_row, column=col_idx)
                                                     cell.font = regular_font
                                                     cell.border = cell_border
-                                                    
-                                                    if col_idx in [1, 5]: 
+
+                                                    if col_idx in [1, 5]:
                                                         cell.alignment = center_align
-                                                    elif col_idx in [2, 3, 4]: 
+                                                    elif col_idx in [2, 3, 4]:
                                                         cell.alignment = left_align
-                                                    else: 
+                                                    else:
                                                         cell.alignment = right_align
-                                                        
+
                                                     if col_idx in [6, 7]: cell.number_format = '#,##0'
                                                     elif col_idx in [8, 9]: cell.number_format = '#,##0.00'
                                                 current_row += 1
-                                                
+
                                             end_group_row = current_row - 1
                                             subtotal_label = f"Total {wh_code}"
-                                            
+
                                             ws.append([
                                                 subtotal_label, "", "", "", "",
-                                                f"=SUM(F{start_group_row}:F{end_group_row})", 
-                                                f"=SUM(G{start_group_row}:G{end_group_row})", 
-                                                f"=SUM(H{start_group_row}:H{end_group_row})", 
+                                                f"=SUM(F{start_group_row}:F{end_group_row})",
+                                                f"=SUM(G{start_group_row}:G{end_group_row})",
+                                                f"=SUM(H{start_group_row}:H{end_group_row})",
                                                 f"=SUM(I{start_group_row}:I{end_group_row})"
                                             ])
                                             ws.merge_cells(start_row=current_row, start_column=1, end_row=current_row, end_column=5)
                                             ws.row_dimensions[current_row].height = 22
-                                            
+
                                             for col_idx in range(1, 10):
                                                 cell = ws.cell(row=current_row, column=col_idx)
                                                 cell.fill = subtotal_fill
@@ -1585,24 +1628,24 @@ def render_history_ui():
                                                     cell.alignment = right_align
                                                     if col_idx in [6, 7]: cell.number_format = '#,##0'
                                                     elif col_idx in [8, 9]: cell.number_format = '#,##0.00'
-                                            
+
                                             current_row += 1
-                                            ws.append([]) 
+                                            ws.append([])
                                             current_row += 1
-                                            
+
                                         ws.delete_rows(current_row - 1, 1)
                                         current_row -= 1
-                                        
+
                                         ws.append([
                                             "GRAND TOTAL", "", "", "", "",
-                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", F$4:F${current_row-1})', 
-                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", G$4:G${current_row-1})', 
-                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", H$4:H${current_row-1})', 
+                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", F$4:F${current_row-1})',
+                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", G$4:G${current_row-1})',
+                                            f'=SUMIF($A$4:$A${current_row-1}, "Total*", H$4:H${current_row-1})',
                                             f'=SUMIF($A$4:$A${current_row-1}, "Total*", I$4:I${current_row-1})'
                                         ])
                                         ws.merge_cells(start_row=current_row, start_column=1, end_row=current_row, end_column=5)
                                         ws.row_dimensions[current_row].height = 24
-                                        
+
                                         for col_idx in range(1, 10):
                                             cell = ws.cell(row=current_row, column=col_idx)
                                             cell.fill = grand_total_fill
@@ -1613,34 +1656,35 @@ def render_history_ui():
                                                 cell.alignment = right_align
                                                 if col_idx in [6, 7]: cell.number_format = '#,##0'
                                                 elif col_idx in [8, 9]: cell.number_format = '#,##0.00'
-                                                    
-                                        col_widths = [18, 30, 35, 50, 15, 12, 12, 14, 14] 
+
+                                        col_widths = [18, 30, 35, 50, 15, 12, 12, 14, 14]
                                         for idx, width in enumerate(col_widths, 1):
                                             ws.column_dimensions[get_column_letter(idx)].width = width
                                         ws.views.sheetView[0].showGridLines = True
-                                        
+
                                     out_xl = io.BytesIO()
                                     wb.save(out_xl)
                                     out_xl.seek(0)
-                                    
+
                                     tod_format = tod_val.title()
                                     output_filename = f"TOD {tod_format}_Export Summary.xlsx"
-                                    
+
                                     mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                     try:
                                         send_discord_alert(st.session_state.current_user, f"📦 **Export Summary:** Generated perfect standard summary for TOD {tod_val}.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                    except: pass
+                                    except Exception:
+                                        pass
 
                                     st.session_state.export_summary_res = {"name": output_filename, "data": out_xl.getvalue()}
-                                    
+
                             except Exception as e:
                                 st.error(f"❌ Error processing files: {e}")
-                
+
                 if st.session_state.export_summary_res:
                     res = st.session_state.export_summary_res
-                    st.success(f"✅ Successfully extracted Export Summary!")
+                    st.success("✅ Successfully extracted Export Summary!")
                     st.download_button("📥 Download Export Summary Excel", res["data"], res["name"], mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="btn_exp_sum_download", use_container_width=True)
-                    
+
                 if c_exp_sum2.button("🗑️ Clear Files", key="c_exp_sum_clear", use_container_width=True):
                     st.session_state.export_summary_res = None
                     clear_files(); st.rerun()
@@ -1648,23 +1692,23 @@ def render_history_ui():
             elif export_tool == "Extract Inv no":
                 st.markdown("##### 📝 Extract Inv no")
                 st.caption("ℹ️ Upload PDF or ZIP files to extract H&M invoice data cleanly into a Standard Excel format.")
-                
-                if "hm_ext_res" not in st.session_state: 
+
+                if "hm_ext_res" not in st.session_state:
                     st.session_state.hm_ext_res = None
-                if "up_key" not in st.session_state: 
+                if "up_key" not in st.session_state:
                     st.session_state.up_key = 0
-                    
+
                 uploaded_hm_files = st.file_uploader("Upload PDF or ZIP", type=["pdf", "zip"], accept_multiple_files=True, key=f"hm_uploader_{st.session_state.up_key}")
-                
+
                 c_hm1, c_hm2, _ = st.columns([2.2, 1.2, 2.6])
-                
+
                 if c_hm1.button("⚡ Extract Data", key="btn_hm_extract", use_container_width=True, type="primary"):
-                    if not uploaded_hm_files: 
+                    if not uploaded_hm_files:
                         st.error("Please upload PDF or ZIP files.")
                     else:
                         with st.spinner("Extracting data..."):
                             records = process_hm_files(uploaded_hm_files)
-                            
+
                             if records:
                                 df = pd.DataFrame(records)
                                 df = df.rename(columns={
@@ -1674,41 +1718,41 @@ def render_history_ui():
                                     "Net Weight (KG)": "N.W (KG)",
                                     "Gross Weight (KG)": "G.W (KG)"
                                 })
-                                
+
                                 output = io.BytesIO()
                                 with pd.ExcelWriter(output, engine='openpyxl') as writer:
                                     df.to_excel(writer, index=False, sheet_name='HM_Extracted_Data')
                                     format_hm_excel(writer, df)
-                                    
+
                                 try:
                                     mm_time = datetime.utcnow() + timedelta(hours=6, minutes=30)
                                     send_discord_alert(st.session_state.current_user, f"📝 **Extract INV no:** Extracted {len(records)} records.", mm_time.strftime("%Y-%m-%d %H:%M:%S"))
-                                except: 
+                                except Exception:
                                     pass
 
                                 st.session_state.hm_ext_res = {"count": len(records), "data": output.getvalue(), "df": df}
                             else:
                                 st.warning("No records found in the uploaded files.")
-                                
+
                 if st.session_state.hm_ext_res:
                     res = st.session_state.hm_ext_res
                     st.success(f"Successfully extracted {res['count']} records!")
                     st.dataframe(res["df"], use_container_width=True)
-                    
+
                     st.download_button(
                         label="📥 Download Excel File",
                         data=res["data"],
-                        file_name="HM_Invoice & Date.xlsx", 
+                        file_name="HM_Invoice & Date.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key="hm_download_btn",
                         use_container_width=True
                     )
-                    
+
                 if c_hm2.button("🗑️ Clear Files", key="c_hm_clear", use_container_width=True):
                     st.session_state.hm_ext_res = None
                     try:
                         clear_files()
-                    except:
+                    except Exception:
                         pass
                     st.rerun()
 
@@ -1728,19 +1772,19 @@ def render_history_ui():
                     df = df.iloc[::-1]
 
                     users_list = df['User'].dropna().unique().tolist() if 'User' in df.columns else []
-                    
+
                     c_log1, c_log2, c_log3 = st.columns([2.5, 4.5, 1.5], vertical_alignment="bottom")
                     with c_log1:
                         selected_user = st.selectbox("👤 Filter by User", ["All Users"] + users_list)
                     with c_log3:
                         if st.button("🔄 Refresh", use_container_width=True):
                             st.rerun()
-                    
+
                     if selected_user != "All Users":
                         df = df[df['User'] == selected_user]
 
                     st.dataframe(df, use_container_width=True, hide_index=True)
-                    
+
                     st.download_button(
                         label="📥 Download Logs (CSV)",
                         data=df.to_csv(index=False).encode('utf-8'),
@@ -1748,7 +1792,7 @@ def render_history_ui():
                         mime="text/csv",
                         use_container_width=True
                     )
-                    
+
                 except Exception as e:
                     st.error(f"မှတ်တမ်းများ ဖတ်ရှုရာတွင် အမှားအယွင်းရှိနေပါသည် - {e}")
             else:
