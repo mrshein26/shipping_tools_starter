@@ -222,7 +222,12 @@ def render_invoice_price_modifier():
             if info["old_price"]:
                 group_old_prices[g_val].add(info["old_price"])
 
-        st.write(f"**{col_label}** အလိုက် ပြောင်းလဲမည့် USD Price ကို ဇယားတွင် ရိုက်ထည့်ပါ:")
+        st.markdown(
+            f"<div style='margin-top: 8px; margin-bottom: 12px; font-weight: 600;'>"
+            f"{col_label} အလိုက် ပြောင်းလဲမည့် USD Price ကို ဇယားတွင် ရိုက်ထည့်ပါ:"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
         df_group = pd.DataFrame(
             [
                 {
